@@ -273,12 +273,13 @@
     }
 
     function handleMatched(data) {
-        // Server may or may not tag the event with the subscription that matched it
-        const sub = data.sub_id ? subscriptions.get(data.sub_id) : null;
+        // Every event carries the sub_id of the subscription that matched it
+        const sub = subscriptions.get(data.sub_id);
         if (sub) sub.matches++;
 
-        const tag = data.sub_id ? `[${data.sub_id}] ` : '';
-        appendLog("Matched", `${tag}Method: ${data.method}, URL: ${data.url}`);
+        const shortId = String(data.sub_id).slice(0, 8);
+        const patternInfo = sub ? ` "${sub.pattern}"` : '';
+        appendLog("Matched", `[${shortId}${patternInfo}] Method: ${data.method}, URL: ${data.url}`);
         if (sub) renderSubscriptions();
     }
 
