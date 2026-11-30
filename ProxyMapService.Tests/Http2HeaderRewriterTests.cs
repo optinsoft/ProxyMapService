@@ -77,7 +77,7 @@ namespace ProxyMapService.Tests
             => new HpackDecoderAdapter().Decode(block);
 
         [Fact]
-        public void Rewrites_Authority_And_Passes_Other_Headers()
+        public void Http2_Headers_Rewrites_Authority_And_Passes_Other_Headers()
         {
             using var rewriter = CreateRewriter(OverwrittenHost());
             var input = Preface.Concat(Frame(H2.Headers, H2.EndStream | H2.EndHeaders, 1, EncodeBlock(RequestHeaders))).ToArray();
@@ -100,7 +100,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Rewrites_Every_Header_Block_Independent_Requests()
+        public void Http2_Headers_Rewrites_Every_Header_Block_Independent_Requests()
         {
             using var rewriter = CreateRewriter(OverwrittenHost());
             var input = Preface
@@ -116,7 +116,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Decodes_Client_Dynamic_Table_References()
+        public void Http2_Headers_Decodes_Client_Dynamic_Table_References()
         {
             // block 1 adds "x-test: abc" to the client's dynamic table (0x40 = incremental, index 0 = new name,
             // followed by a 7-bit name length), block 2 references it by the dynamic index 62 —
@@ -142,7 +142,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Reassembles_Continuation_Blocks()
+        public void Http2_Headers_Reassembles_Continuation_Blocks()
         {
             using var rewriter = CreateRewriter(OverwrittenHost());
             var block = EncodeBlock(RequestHeaders);
@@ -162,7 +162,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Passes_Through_Non_Header_Frames()
+        public void Http2_Headers_Passes_Through_Non_Header_Frames()
         {
             using var rewriter = CreateRewriter(OverwrittenHost());
             var dataFrame = Frame(H2.Data, 0, 1, "hello"u8.ToArray());
@@ -184,7 +184,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Splits_Large_Blocks_Into_Continuation_Frames()
+        public void Http2_Headers_Splits_Large_Blocks_Into_Continuation_Frames()
         {
             using var rewriter = CreateRewriter(OverwrittenHost());
             var big = new string('A', 17_000);
@@ -208,7 +208,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Does_Not_Touch_Other_Hosts()
+        public void Http2_Headers_Does_Not_Touch_Other_Hosts()
         {
             using var rewriter = CreateRewriter(OverwrittenHost());
             var input = Preface
@@ -225,7 +225,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Rejects_Push_Promise_From_Client()
+        public void Http2_Headers_Rejects_Push_Promise_From_Client()
         {
             using var rewriter = CreateRewriter();
             var input = Preface.Concat(Frame(H2.PushPromise, 0, 1, [1, 1, 1, 2])).ToArray();
@@ -234,7 +234,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Rejects_Continuation_Without_Headers()
+        public void Http2_Headers_Rejects_Continuation_Without_Headers()
         {
             using var rewriter = CreateRewriter();
             var input = Preface.Concat(Frame(H2.Continuation, H2.EndHeaders, 1, [])).ToArray();
@@ -243,7 +243,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Reencoded_Blocks_Contain_Only_NonIndexing_Literals()
+        public void Http2_Headers_Reencoded_Blocks_Contain_Only_NonIndexing_Literals()
         {
             // no indexed/incremental representations (0x40+) and no dynamic table size updates (0x20-0x3F):
             // every field is either a known name (0000 + Index(4+), index > 0) followed by a value string,
@@ -295,7 +295,7 @@ namespace ProxyMapService.Tests
         // ---------------- host rewrite policy ----------------
 
         [Fact]
-        public void Policy_Rewrites_Authority_With_And_Without_Port()
+        public void Http2_Headers_Policy_Rewrites_Authority_With_And_Without_Port()
         {
             var host = OverwrittenHost();
             var withPort = new List<H2Header> { new(":authority", "original.example:8443"), new(":path", "/") };
@@ -308,7 +308,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Policy_Rewrites_Regular_Host_Header_Too()
+        public void Http2_Headers_Policy_Rewrites_Regular_Host_Header_Too()
         {
             var host = OverwrittenHost();
             var headers = new List<H2Header>
@@ -323,7 +323,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Policy_Leaves_Other_Hosts_Alon()
+        public void Http2_Headers_Policy_Leaves_Other_Hosts_Alon()
         {
             var host = OverwrittenHost();
             var headers = new List<H2Header> { new(":authority", "other.example"), new("host", "other.example") };

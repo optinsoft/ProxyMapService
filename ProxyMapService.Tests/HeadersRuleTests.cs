@@ -10,7 +10,7 @@ namespace ProxyMapService.Tests
         #region Merge
 
         [Fact]
-        public void Merge_NullOverride_ReturnsBase()
+        public void Http_Headers_Merge_NullOverride_ReturnsBase()
         {
             var baseRule = new HeadersRule
             {
@@ -25,7 +25,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Merge_NullBase_ReturnsOverride()
+        public void Http_Headers_Merge_NullBase_ReturnsOverride()
         {
             var overrideRule = new HeadersRule
             {
@@ -39,7 +39,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Merge_OverrideReplacesSameKeys_AndAddsNewOnes()
+        public void Http_Headers_Merge_OverrideReplacesSameKeys_AndAddsNewOnes()
         {
             var baseRule = new HeadersRule
             {
@@ -63,7 +63,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Merge_IsCaseInsensitiveForSetKeys()
+        public void Http_Headers_Merge_IsCaseInsensitiveForSetKeys()
         {
             var baseRule = new HeadersRule
             {
@@ -85,7 +85,7 @@ namespace ProxyMapService.Tests
         #region Apply (HTTP/1.1 lines)
 
         [Fact]
-        public void Apply_EmptyRule_DoesNothing()
+        public void Http_Headers_Apply_EmptyRule_DoesNothing()
         {
             var lines = new List<string> { "GET / HTTP/1.1", "Host: example.com" };
 
@@ -107,7 +107,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Apply_ReplacesExistingHeader_KeepingPosition()
+        public void Http_Headers_Apply_ReplacesExistingHeader_KeepingPosition()
         {
             var rule = new HeadersRule
             {
@@ -128,7 +128,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Apply_RemovesAllOccurrences_CaseInsensitive()
+        public void Http_Headers_Apply_RemovesAllOccurrences_CaseInsensitive()
         {
             var rule = new HeadersRule { Remove = ["cookie", "Proxy-Authorization"] };
             var lines = new List<string>
@@ -145,7 +145,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Apply_NeverTouchesRequestLine()
+        public void Http_Headers_Apply_NeverTouchesRequestLine()
         {
             var rule = new HeadersRule { Remove = ["Host"] };
 
@@ -156,7 +156,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Apply_StripsCrlf_FromValues()
+        public void Http_Headers_Apply_StripsCrlf_FromValues()
         {
             var rule = new HeadersRule
             {
@@ -169,7 +169,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Apply_MissingEnvironmentVariable_BecomesEmpty()
+        public void Http_Headers_Apply_MissingEnvironmentVariable_BecomesEmpty()
         {
             var rule = new HeadersRule
             {
@@ -183,7 +183,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void Apply_MultiplePlaceholders_AreSubstituted()
+        public void Http_Headers_Apply_MultiplePlaceholders_AreSubstituted()
         {
             var rule = new HeadersRule
             {
@@ -210,7 +210,7 @@ namespace ProxyMapService.Tests
         #region Apply (HTTP/2 headers)
 
         [Fact]
-        public void ApplyH2_SetsAndRemovesRegularHeaders_KeepsPseudoHeaders()
+        public void Http2_Headers_ApplyH2_SetsAndRemovesRegularHeaders_KeepsPseudoHeaders()
         {
             var rule = new HeadersRule
             {
@@ -234,7 +234,7 @@ namespace ProxyMapService.Tests
         }
 
         [Fact]
-        public void ApplyH2_IgnoresPseudoHeaderNames_InSetAndRemove()
+        public void Http2_Headers_ApplyH2_IgnoresPseudoHeaderNames_InSetAndRemove()
         {
             var rule = new HeadersRule
             {
