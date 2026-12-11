@@ -1,6 +1,4 @@
-﻿using System.IO;
-
-namespace ProxyMapService.Proxy.Configurations
+﻿namespace ProxyMapService.Proxy.Configurations
 {
     public class ProxyServersFile(string path)
     {

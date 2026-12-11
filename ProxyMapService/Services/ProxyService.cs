@@ -1,7 +1,5 @@
 ﻿// Ignore Spelling: Proxified
 
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Configuration.Json;
 using ProxyMapService.Counters;
 using ProxyMapService.Exceptions;
 using ProxyMapService.Interfaces;
@@ -17,7 +15,6 @@ using ProxyMapService.Proxy.Sessions;
 using ProxyMapService.Proxy.Tls;
 using ProxyMapService.Utils;
 using ProxyMapService.WebLogging;
-using System.Linq;
 
 namespace ProxyMapService.Services
 {
@@ -49,6 +46,8 @@ namespace ProxyMapService.Services
         // Disposed here when the service is shut down (DI container disposes the singleton),
         // or in StartProxyMappingTasks() when the service is restarted.
         private SslServerOptionsConfig? _sslServerOptions;
+        private readonly List<WireGuardTunnel> _wireguardTunnels = [];
+        private readonly List<IConfigurationRoot> _wireguardFileConfigurations = [];
 
         public CancellationToken StoppingToken { 
             get => _stoppingToken; 
@@ -155,6 +154,33 @@ namespace ProxyMapService.Services
             _hostsCounter.Reset();
         }
 
+        private void LoadWireGuardTunnels()
+        {
+            var wireguardConfig = _configuration.GetSection("WireGuardTunnels").Get<WireGuardTunnels>() ?? new WireGuardTunnels();
+
+            _wireguardTunnels.Clear();
+            _wireguardTunnels.AddRange(wireguardConfig.Items);
+            _wireguardFileConfigurations.Clear();
+
+            foreach (var wireguardFile in wireguardConfig.Files)
+            {
+                var fileConfig = new ConfigurationBuilder()
+                    .SetBasePath(Directory.GetCurrentDirectory())
+                    .AddJsonFile(wireguardFile.Path, optional: false)
+                    .Build();
+                _wireguardFileConfigurations.Add(fileConfig);
+            }
+
+            foreach (var fileConfig in _wireguardFileConfigurations)
+            {
+                var addWireGuardTunnels = fileConfig.GetSection("Items").Get<List<WireGuardTunnel>>();
+                if (addWireGuardTunnels != null)
+                {
+                    _wireguardTunnels.AddRange(addWireGuardTunnels);
+                }
+            }
+        }
+
         public void StartProxyMappingTasks()
         {
             if (_started)
@@ -179,6 +205,9 @@ namespace ProxyMapService.Services
             }
 
             var proxyMappings = ConfigurationTopLayerBinder.GetTopLayerSection(_configuration, "ProxyMappings").Get<List<ProxyMapping>>();
+
+            LoadWireGuardTunnels();
+
             var sessionAPI = _configuration.GetSection("SessionAPI").Get<SessionAPIConfig>() ?? new SessionAPIConfig();
             var httpConfig = _configuration.GetSection("HTTP").Get<HttpConfig>() ?? new HttpConfig();
             var sslClientOptions = _configuration.GetSection("SslClientOptions").Get<SslClientOptionsConfig>() ?? new SslClientOptionsConfig();

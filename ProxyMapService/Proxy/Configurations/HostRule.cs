@@ -65,6 +65,7 @@ namespace ProxyMapService.Proxy.Configurations
         /// </summary>
         public SslServerOptionsOverride? SslServerOptions { get; set; }
         public ProxyServer? ProxyServer { get; set; }
+        public string? WireGuardTunnel { get; set; }
         public string? RootDir { get; set; }
         public List<CacheRule>? HostCacheRules { get => _hostCacheRules; }
 

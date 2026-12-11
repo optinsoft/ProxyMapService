@@ -157,6 +157,7 @@ namespace ProxyMapService.Proxy.Sessions
         }
         public SessionAction? HostAction { get; set; }
         public ProxyServer? ProxyServer { get; set; }
+        public string? WireGuardTunnel { get; set; }
         public bool Proxified { get; set; }
         public bool Bypassed { get; set; }
         public bool FileRequested { get; set; }
@@ -324,6 +325,8 @@ namespace ProxyMapService.Proxy.Sessions
             IgnoreHostRules = mapping.Listen.IgnoreHostRules;
             RequestHeadersRule = HeadersRule.Merge(httpConfig.RequestHeaders, mapping.Listen.RequestHeaders);
             ResponseHeadersRule = HeadersRule.Merge(httpConfig.ResponseHeaders, mapping.Listen.ResponseHeaders);
+            ProxyServer = mapping.ProxyServer;
+            WireGuardTunnel = mapping.WireGuardTunnel;
             RootDir = mapping.RootDir;
             ServerCertificate = serverCertificate;
             CACertificate = caCertificate;

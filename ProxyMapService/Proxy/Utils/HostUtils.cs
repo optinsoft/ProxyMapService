@@ -97,6 +97,10 @@ namespace ProxyMapService.Proxy.Utils
                         context.Logger.LogError("Failed to load host rule SSL certificate overrides: {ErrorMessage}", ex.Message);
                     }
                 }
+                if (hostRule.WireGuardTunnel != null)
+                {
+                    context.WireGuardTunnel = hostRule.WireGuardTunnel;
+                }
                 if (hostRule.RootDir != null)
                 {
                     context.RootDir = hostRule.RootDir;
