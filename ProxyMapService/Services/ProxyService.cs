@@ -46,7 +46,7 @@ namespace ProxyMapService.Services
         // Disposed here when the service is shut down (DI container disposes the singleton),
         // or in StartProxyMappingTasks() when the service is restarted.
         private SslServerOptionsConfig? _sslServerOptions;
-        private readonly List<WireGuardTunnel> _wireguardTunnels = [];
+        private readonly List<WireGuardConfig> _wireguardTunnels = [];
         private readonly List<IConfigurationRoot> _wireguardFileConfigurations = [];
 
         public CancellationToken StoppingToken { 
@@ -173,7 +173,7 @@ namespace ProxyMapService.Services
 
             foreach (var fileConfig in _wireguardFileConfigurations)
             {
-                var addWireGuardTunnels = fileConfig.GetSection("Items").Get<List<WireGuardTunnel>>();
+                var addWireGuardTunnels = fileConfig.GetSection("Items").Get<List<WireGuardConfig>>();
                 if (addWireGuardTunnels != null)
                 {
                     _wireguardTunnels.AddRange(addWireGuardTunnels);

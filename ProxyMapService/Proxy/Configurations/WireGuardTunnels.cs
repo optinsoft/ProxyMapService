@@ -2,7 +2,7 @@
 {
     public class WireGuardTunnels
     {
-        public List<WireGuardTunnel> Items { get; init; } = [];
+        public List<WireGuardConfig> Items { get; init; } = [];
         public List<WireGuardTunnelsFile> Files { get; init; } = [];
     }
 }

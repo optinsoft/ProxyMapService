@@ -1,6 +1,6 @@
 ﻿namespace ProxyMapService.Proxy.Configurations
 {
-    public class WireGuardTunnel
+    public class WireGuardConfig
     {
         public required string Endpoint { get; set; }         // "IP:Port"
         public required string ClientAddress { get; set; }    // For ex. "10.8.0.2" (without /32)

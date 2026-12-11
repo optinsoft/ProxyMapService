@@ -1,6 +1,6 @@
 ﻿namespace ProxyMapService.Proxy.Configurations
 {
-    public class Listen
+    public class ListenConfig
     {
         private PortRange _portRange = new();
 
