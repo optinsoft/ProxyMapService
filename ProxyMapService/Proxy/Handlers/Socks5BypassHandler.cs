@@ -37,7 +37,7 @@ namespace ProxyMapService.Proxy.Handlers
 
             try
             {
-                await context.OutgoingClient.ConnectAsync(context.OutgoingEndPoint, context.Token);
+                await context.OutgoingConnection.ConnectAsync(context.OutgoingEndPoint, context.Token);
             }
             catch (SocketException ex)
             {

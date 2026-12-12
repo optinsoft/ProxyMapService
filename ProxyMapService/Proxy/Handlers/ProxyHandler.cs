@@ -44,7 +44,7 @@ namespace ProxyMapService.Proxy.Handlers
                 }
                 else
                 {
-                    await context.OutgoingClient.ConnectAsync(context.OutgoingEndPoint, context.Token);
+                    await context.OutgoingConnection.ConnectAsync(context.OutgoingEndPoint, context.Token);
                     connected = true;
                 }
             }

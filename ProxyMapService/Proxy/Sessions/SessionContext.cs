@@ -3,6 +3,7 @@
 using ProxyMapService.Proxy.Authenticator;
 using ProxyMapService.Proxy.Cache;
 using ProxyMapService.Proxy.Configurations;
+using ProxyMapService.Proxy.Connections;
 using ProxyMapService.Proxy.Counters;
 using ProxyMapService.Proxy.Headers;
 using ProxyMapService.Proxy.Http;
@@ -31,7 +32,7 @@ namespace ProxyMapService.Proxy.Sessions
 
         public System.Net.IPEndPoint InboundEndpoint { get; private set; }
         public TcpClient IncomingClient { get; private set; }
-        public TcpClient OutgoingClient { get; private set; }
+        public IOutgoingConnection OutgoingConnection { get; private set; }
         public ProxyMapping Mapping { get; private set; }
         public IRoutingLoopDetector RoutingLoopDetector { get; private set; }
         public SessionAPIConfig SessionAPI { get; set; }
@@ -300,7 +301,7 @@ namespace ProxyMapService.Proxy.Sessions
             InboundEndpoint = inboundEndpoint;
             IncomingClient = incomingClient;
             IncomingEndPoint = incomingEndPoint;
-            OutgoingClient = new TcpClient();
+            OutgoingConnection = new DirectTcpConnection();
             OutgoingEndPoint = null;
             Mapping = mapping;
             RoutingLoopDetector = loopDetector;
@@ -359,7 +360,7 @@ namespace ProxyMapService.Proxy.Sessions
 
         public void CreateOutgoingClientStream()
         {
-            OutgoingStream = new CountingStream(OutgoingClient.GetStream(), this,
+            OutgoingStream = new CountingStream(OutgoingConnection.GetStream(), this,
                 ProxyCounters.OutgoingReadCounter, ProxyCounters.OutgoingSendCounter,
                 ResponseTunnelState.TunnelId, RequestTunnelState.TunnelId);
         }
@@ -446,7 +447,7 @@ namespace ProxyMapService.Proxy.Sessions
             {
                 DisposeIncomingClientStream();
                 DisposeOutgoingClientStream();
-                OutgoingClient.Dispose();
+                OutgoingConnection.Dispose();
                 IncomingHeaderStream.Dispose();
                 OutgoingHeaderStream.Dispose();
                 DisposeResponseCacheFileStream();

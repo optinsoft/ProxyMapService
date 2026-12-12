@@ -1,6 +1,5 @@
 ﻿using ProxyMapService.Proxy.Proto;
 using ProxyMapService.Proxy.Sessions;
-using ProxyMapService.Proxy.Socks;
 using System.Net.Sockets;
 using static ProxyMapService.Proxy.Utils.CacheUtils;
 using static ProxyMapService.Proxy.Utils.HttpBodyUtils;
@@ -56,7 +55,7 @@ namespace ProxyMapService.Proxy.Handlers
 
             try
             {
-                await context.OutgoingClient.ConnectAsync(context.OutgoingEndPoint, context.Token);
+                await context.OutgoingConnection.ConnectAsync(context.OutgoingEndPoint, context.Token);
             }
             catch (SocketException ex)
             {
