@@ -33,12 +33,12 @@ namespace ProxyMapService.Tests
         private static X509Certificate2 EnsureCreated()
         {
             if (File.Exists(PfxPath))
-                return new X509Certificate2(PfxPath, Password);
+                return X509CertificateLoader.LoadPkcs12FromFile(PfxPath, Password);
 
             lock (_createLock)
             {
                 if (File.Exists(PfxPath))
-                    return new X509Certificate2(PfxPath, Password);
+                    return X509CertificateLoader.LoadPkcs12FromFile(PfxPath, Password);
 
                 System.IO.Directory.CreateDirectory(Directory);
 
@@ -65,7 +65,7 @@ namespace ProxyMapService.Tests
                 File.WriteAllBytes(PfxPath, ca.Export(X509ContentType.Pfx, Password));
                 File.WriteAllText(PemPath, ExportPem(ca));
 
-                return new X509Certificate2(PfxPath, Password);
+                return X509CertificateLoader.LoadPkcs12FromFile(PfxPath, Password);
             }
         }
 

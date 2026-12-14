@@ -70,7 +70,7 @@ namespace ProxyMapService.Proxy.Configurations
                             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
                             expandedPath = System.IO.Path.Combine(home, expandedPath.TrimStart('~', '/'));
                         }
-                        _certificate = new X509Certificate2(
+                        _certificate = X509CertificateLoader.LoadPkcs12FromFile(
                             expandedPath,
                             _password);
                     }

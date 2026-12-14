@@ -33,10 +33,10 @@
 	</Target>
 	
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>1.0.13</Version>
+    <Version>1.0.14</Version>
     <Authors>Vitaly Yakovlev (optinosft)</Authors>
     <Copyright>Vitaly Yakovlev, vitaly@optinosft.net</Copyright>
     <Description>Proxy mapping service: routes traffic through external proxy servers or bypasses them, with optional SSL decryption, per-port and per-host SSL/TLS options overrides, browser-like TLS fingerprints (Chrome/Firefox), response caching, HTTP/1.1 pipelining, HTTP/2 and WebSocket support, host blocking rules and a web dashboard.</Description>
@@ -45,12 +45,13 @@
   <PropertyGroup Condition=" '$(RunConfiguration)' == 'http' " />
 
   <ItemGroup>
-    <PackageReference Include="Fare" Version="2.2.1" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.0.13" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.25" />
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
-    <PackageReference Include="Swashbuckle.AspNetCore" Version="7.2.0" />
-    <PackageReference Include="ZstdSharp.Port" Version="0.8.8" />
+    <PackageReference Include="Fare" Version="2.2.2" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
+    <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
+	  <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
   <Import Project="local.props" Condition="Exists('local.props')" />
@@ -61,8 +62,8 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(UseLocalProjects)' != 'true'">
-	<PackageReference Include="BoringSslStream" Version="1.0.6" />
-	<PackageReference Include="NssStream" Version="1.0.7" />
+	<PackageReference Include="BoringSslStream" Version="1.0.7" />
+	<PackageReference Include="NssStream" Version="1.0.8" />
   </ItemGroup>
 	
 	<ItemGroup>

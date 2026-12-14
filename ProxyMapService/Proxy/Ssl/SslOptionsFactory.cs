@@ -126,7 +126,7 @@ namespace ProxyMapService.Proxy.Ssl
                     return X509Certificate2.CreateFromPem(File.ReadAllText(ExpandPath(ca.PemFile)));
 
                 if (!string.IsNullOrWhiteSpace(ca.CerFile))
-                    return new X509Certificate2(ExpandPath(ca.CerFile));
+                    return X509CertificateLoader.LoadCertificateFromFile(ExpandPath(ca.CerFile));
 
                 if (!string.IsNullOrWhiteSpace(ca.StoreName) && !string.IsNullOrWhiteSpace(ca.Subject))
                 {

@@ -360,8 +360,9 @@ namespace ProxyMapService.Tests
 
             using var certificateWithKey = leaf.CopyWithPrivateKey(rsa);
 
-            return new X509Certificate2(
-                certificateWithKey.Export(X509ContentType.Pfx));
+            return X509CertificateLoader.LoadPkcs12(
+                certificateWithKey.Export(X509ContentType.Pfx),
+                password: null);
         }
     }
 }

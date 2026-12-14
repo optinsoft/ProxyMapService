@@ -399,7 +399,7 @@ namespace ProxyMapService.Tests
             // produced by CreateSelfSigned ("the platform does not support ephemeral keys").
             // Re-importing the exported PFX creates a key the platform can work with
             // (same workaround as HttpsTestServer.CreateCertificate).
-            return new X509Certificate2(certificate.Export(X509ContentType.Pfx));
+            return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), password: null);
         }
     }
 }
