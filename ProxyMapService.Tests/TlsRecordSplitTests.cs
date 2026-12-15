@@ -361,18 +361,18 @@ namespace ProxyMapService.Tests
 
             public TapStream(Stream inner) => _inner = inner;
 
-            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
             {
-                int read = await _inner.ReadAsync(buffer, cancellationToken);
+                int read = await _inner.ReadAsync(buffer, ct);
                 if (read > 0 && FirstRead.Length < 16 * 1024)
                 {
-                    await FirstRead.WriteAsync(buffer[..read], cancellationToken);
+                    await FirstRead.WriteAsync(buffer[..read], ct);
                 }
                 return read;
             }
 
             public override void Write(byte[] buffer, int offset, int count) => _inner.Write(buffer, offset, count);
-            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) => _inner.WriteAsync(buffer, cancellationToken);
+            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default) => _inner.WriteAsync(buffer, ct);
             public override bool CanRead => _inner.CanRead;
             public override bool CanSeek => false;
             public override bool CanWrite => _inner.CanWrite;

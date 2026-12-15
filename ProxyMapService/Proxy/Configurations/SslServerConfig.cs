@@ -2,7 +2,7 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace ProxyMapService.Proxy.Configurations
 {
-    public class SslServerOptionsConfig : IDisposable
+    public class SslServerConfig : IDisposable
     {
         private SslCertificateConfig _serverCertificate = new();
         private SslCertificateConfig _caCertificate = new();
@@ -26,11 +26,11 @@ namespace ProxyMapService.Proxy.Configurations
             _caCertificate = certificate;
         }
 
-        public SslServerOptionsConfig Clone()
+        public SslServerConfig Clone()
         {
             // The lazily-loaded certificate configs are shared with the original;
             // they are replaced only when an override specifies its own certificates.
-            return new SslServerOptionsConfig
+            return new SslServerConfig
             {
                 EnabledSslProtocols = EnabledSslProtocols,
                 ClientCertificateRequired = ClientCertificateRequired,
@@ -45,7 +45,7 @@ namespace ProxyMapService.Proxy.Configurations
         /// Returns this config unchanged when no overrides are given, otherwise a patched
         /// clone where only the explicitly set override values differ from the original.
         /// </summary>
-        public SslServerOptionsConfig ApplyOverride(SslServerOptionsOverride? overrides)
+        public SslServerConfig ApplyOverride(SslServerConfigOverride? overrides)
         {
             if (overrides == null)
             {

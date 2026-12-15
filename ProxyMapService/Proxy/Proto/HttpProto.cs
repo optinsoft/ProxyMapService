@@ -21,7 +21,7 @@ namespace ProxyMapService.Proxy.Proto
             context.ResponseHeadersLogger?.OnHttpResponseHeader(context, requestHeader, true, headers);
             var headerText = string.Join("\r\n", [.. headers, "\r\n"]);
             var bytes = Encoding.ASCII.GetBytes(headerText);
-            await incomingStream.WriteAsync(bytes, context.Token);
+            await incomingStream.WriteAsync(bytes, context.Ct);
             context.CompleteRequest(requestHeader);
         }
 
@@ -52,11 +52,11 @@ namespace ProxyMapService.Proxy.Proto
             context.ResponseHeadersLogger?.OnHttpResponseHeader(context, requestHeader, contentBytes.Length <= 0, [.. headers]);
             var headerText = string.Join("\r\n", [.. headers, "\r\n"]);
             var headerBytes = Encoding.ASCII.GetBytes(headerText);
-            await incomingStream.WriteAsync(headerBytes, context.Token);
+            await incomingStream.WriteAsync(headerBytes, context.Ct);
             if (contentBytes.Length > 0)
             {
                 context.ResponseBodyLogger?.OnCompleted(context, requestHeader, contentType, contentBytes.Length, contentBytes);
-                await incomingStream.WriteAsync(contentBytes, context.Token);
+                await incomingStream.WriteAsync(contentBytes, context.Ct);
             }
             context.CompleteRequest(requestHeader);
         }
@@ -236,12 +236,12 @@ namespace ProxyMapService.Proxy.Proto
             var headerText = string.Join("\r\n", [.. headers, "\r\n"]);
             var headerBytes = Encoding.ASCII.GetBytes(headerText);
 
-            await incomingStream.WriteAsync(headerBytes, context.Token);
+            await incomingStream.WriteAsync(headerBytes, context.Ct);
 
             if (textBytes.Length > 0)
             {
                 context.ResponseBodyLogger?.OnCompleted(context, requestHeader, contentType, textBytes.Length, textBytes);
-                await incomingStream.WriteAsync(textBytes, context.Token);
+                await incomingStream.WriteAsync(textBytes, context.Ct);
             }
 
             context.CompleteRequest(requestHeader);
@@ -275,12 +275,12 @@ namespace ProxyMapService.Proxy.Proto
             var headerText = string.Join("\r\n", [.. headers, "\r\n"]);
             var headerBytes = Encoding.ASCII.GetBytes(headerText);
 
-            await incomingStream.WriteAsync(headerBytes, context.Token);
+            await incomingStream.WriteAsync(headerBytes, context.Ct);
 
             if (htmlBytes.Length > 0)
             {
                 context.ResponseBodyLogger?.OnCompleted(context, requestHeader, contentType, htmlBytes.Length, htmlBytes);
-                await incomingStream.WriteAsync(htmlBytes, context.Token);
+                await incomingStream.WriteAsync(htmlBytes, context.Ct);
             }
 
             context.CompleteRequest(requestHeader);
@@ -315,12 +315,12 @@ namespace ProxyMapService.Proxy.Proto
             var headerText = string.Join("\r\n", [.. headers, "\r\n"]);
             var headerBytes = Encoding.ASCII.GetBytes(headerText);
 
-            await incomingStream.WriteAsync(headerBytes, context.Token);
+            await incomingStream.WriteAsync(headerBytes, context.Ct);
 
             if (jsonBytes.Length > 0)
             {
                 context.ResponseBodyLogger?.OnCompleted(context, requestHeader, contentType, jsonBytes.Length, jsonBytes);
-                await incomingStream.WriteAsync(jsonBytes, context.Token);
+                await incomingStream.WriteAsync(jsonBytes, context.Ct);
             }
 
             context.CompleteRequest(requestHeader);
@@ -387,11 +387,11 @@ namespace ProxyMapService.Proxy.Proto
             var headerText = string.Join("\r\n", [.. headers, "\r\n"]);
             var headerBytes = Encoding.ASCII.GetBytes(headerText);
 
-            await incomingStream.WriteAsync(headerBytes, context.Token);
+            await incomingStream.WriteAsync(headerBytes, context.Ct);
 
             if (bytes.Length > 0)
             {
-                await incomingStream.WriteAsync(bytes, context.Token);
+                await incomingStream.WriteAsync(bytes, context.Ct);
             }
 
             context.CompleteRequest(requestHeader);
@@ -418,7 +418,7 @@ namespace ProxyMapService.Proxy.Proto
             var headerText = string.Join("\r\n", [.. headers, "\r\n"]);
             var headerBytes = Encoding.ASCII.GetBytes(headerText);
 
-            await incomingStream.WriteAsync(headerBytes, context.Token);
+            await incomingStream.WriteAsync(headerBytes, context.Ct);
 
             var bodyLength = fileStream.Length;
             if (bodyLength > 0)
@@ -431,11 +431,11 @@ namespace ProxyMapService.Proxy.Proto
                     bodyStream.Position = 0;
                     bodyLogger.OnCompleted(context, requestHeader, contentType, bodyLength, bodyStream);
                     bodyStream.Position = 0;
-                    await bodyStream.CopyToAsync(incomingStream, context.Token);
+                    await bodyStream.CopyToAsync(incomingStream, context.Ct);
                 }
                 else
                 {
-                    await fileStream.CopyToAsync(incomingStream, context.Token);
+                    await fileStream.CopyToAsync(incomingStream, context.Ct);
                 }
             }
 
@@ -461,7 +461,7 @@ namespace ProxyMapService.Proxy.Proto
                 {
                     byte[] headerBuffer = new byte[headerLength];
 
-                    await fileStream.ReadExactlyAsync(headerBuffer, 0, headerLength, context.Token);
+                    await fileStream.ReadExactlyAsync(headerBuffer, 0, headerLength, context.Ct);
 
                     string headerString = Encoding.UTF8.GetString(headerBuffer);
                     string[] headers = headerString.Split(["\r\n"], StringSplitOptions.RemoveEmptyEntries);
@@ -477,7 +477,7 @@ namespace ProxyMapService.Proxy.Proto
                         outgoingHeaderBuffer = Encoding.UTF8.GetBytes(string.Join("\r\n", lineList) + "\r\n\r\n");
                     }
 
-                    await incomingStream.WriteAsync(outgoingHeaderBuffer.AsMemory(0, outgoingHeaderBuffer.Length), context.Token);
+                    await incomingStream.WriteAsync(outgoingHeaderBuffer.AsMemory(0, outgoingHeaderBuffer.Length), context.Ct);
                 }
 
                 var bodyLength = fileStream.Length - fileStream.Position;
@@ -491,11 +491,11 @@ namespace ProxyMapService.Proxy.Proto
                         bodyStream.Position = 0;
                         bodyLogger.OnCompleted(context, requestHeader, cacheEntry.ContentType, bodyLength, bodyStream);
                         bodyStream.Position = 0;
-                        await bodyStream.CopyToAsync(incomingStream, context.Token);
+                        await bodyStream.CopyToAsync(incomingStream, context.Ct);
                     }
                     else
                     {
-                        await fileStream.CopyToAsync(incomingStream, context.Token);
+                        await fileStream.CopyToAsync(incomingStream, context.Ct);
                     }
                 }
 
@@ -533,7 +533,7 @@ namespace ProxyMapService.Proxy.Proto
             context.ResponseHeadersLogger?.OnHttpResponseHeader(context, requestHeader, true, headers);
             var headerText = string.Join("\r\n", [.. headers, "\r\n"]);
             var bytes = Encoding.ASCII.GetBytes(headerText);
-            await incomingStream.WriteAsync(bytes, context.Token);
+            await incomingStream.WriteAsync(bytes, context.Ct);
 
             context.CompleteRequest(requestHeader);
         }
@@ -544,15 +544,15 @@ namespace ProxyMapService.Proxy.Proto
             await HttpReplyWebSocketHandshake(context, requestHeader, context.IncomingStream, webSocketKey);
         }
 
-        public static async Task SendHttpRequest(Stream? outgoingStream, byte[] requestBytes, CancellationToken token)
+        public static async Task SendHttpRequest(Stream? outgoingStream, byte[] requestBytes, CancellationToken ct)
         {
             if (outgoingStream == null) return;
-            await outgoingStream.WriteAsync(requestBytes, token);
+            await outgoingStream.WriteAsync(requestBytes, ct);
         }
 
         public static async Task SendHttpRequest(SessionContext context, byte[] requestBytes)
         {
-            await SendHttpRequest(context.OutgoingStream, requestBytes, context.Token);
+            await SendHttpRequest(context.OutgoingStream, requestBytes, context.Ct);
         }
 
         /// <summary>

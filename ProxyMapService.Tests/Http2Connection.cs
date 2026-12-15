@@ -1,8 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using System.Text;
 
 namespace ProxyMapService.Tests
 {
@@ -36,19 +32,19 @@ namespace ProxyMapService.Tests
             Encoding.ASCII.GetBytes("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
 
         private readonly Stream _stream;
-        private readonly CancellationToken _token;
+        private readonly CancellationToken _ct;
 
-        public Http2Connection(Stream stream, CancellationToken token)
+        public Http2Connection(Stream stream, CancellationToken ct)
         {
             _stream = stream;
-            _token = token;
+            _ct = ct;
         }
 
         public async Task StartAsync()
         {
-            await _stream.WriteAsync(Preface, _token);
+            await _stream.WriteAsync(Preface, _ct);
             await WriteFrameAsync(Http2FrameType.Settings, Http2Flags.None, 0, Array.Empty<byte>());
-            await _stream.FlushAsync(_token);
+            await _stream.FlushAsync(_ct);
 
             // Wait for SETTINGS from the server (other frames may also arrive) and send an ACK.
             while (true)
@@ -57,7 +53,7 @@ namespace ProxyMapService.Tests
                 if (frame.Type == Http2FrameType.Settings && (frame.Flags & Http2Flags.Ack) == 0)
                 {
                     await WriteFrameAsync(Http2FrameType.Settings, Http2Flags.Ack, 0, Array.Empty<byte>());
-                    await _stream.FlushAsync(_token);
+                    await _stream.FlushAsync(_ct);
                     return;
                 }
                 await HandleIncomingAsync(frame);
@@ -66,8 +62,8 @@ namespace ProxyMapService.Tests
 
         public async Task WriteAsync(byte[] frame)
         {
-            await _stream.WriteAsync(frame, _token);
-            await _stream.FlushAsync(_token);
+            await _stream.WriteAsync(frame, _ct);
+            await _stream.FlushAsync(_ct);
         }
 
         public async Task<Dictionary<string, string>> WaitForHeadersAsync(uint streamId)
@@ -102,12 +98,12 @@ namespace ProxyMapService.Tests
             if (frame.Type == Http2FrameType.Settings && (frame.Flags & Http2Flags.Ack) == 0)
             {
                 await WriteFrameAsync(Http2FrameType.Settings, Http2Flags.Ack, 0, Array.Empty<byte>());
-                await _stream.FlushAsync(_token);
+                await _stream.FlushAsync(_ct);
             }
             else if (frame.Type == Http2FrameType.Ping && (frame.Flags & Http2Flags.Ack) == 0)
             {
                 await WriteFrameAsync(Http2FrameType.Ping, Http2Flags.Ack, 0, frame.Payload);
-                await _stream.FlushAsync(_token);
+                await _stream.FlushAsync(_ct);
             }
             else if (frame.Type == Http2FrameType.GoAway && frame.Payload.Length >= 8)
             {
@@ -122,7 +118,7 @@ namespace ProxyMapService.Tests
         private async Task<Frame> ReadFrameAsync()
         {
             var header = new byte[9];
-            await _stream.ReadExactlyAsync(header, _token);
+            await _stream.ReadExactlyAsync(header, _ct);
 
             int length = (header[0] << 16) | (header[1] << 8) | header[2];
             byte type = header[3];
@@ -134,13 +130,13 @@ namespace ProxyMapService.Tests
 
             byte[] payload = length == 0 ? Array.Empty<byte>() : new byte[length];
             if (length > 0)
-                await _stream.ReadExactlyAsync(payload, _token);
+                await _stream.ReadExactlyAsync(payload, _ct);
 
             return new Frame(type, flags, streamId, payload);
         }
 
         private ValueTask WriteFrameAsync(byte type, byte flags, uint streamId, byte[] payload) =>
-            _stream.WriteAsync(BuildFrame(type, flags, streamId, payload), _token);
+            _stream.WriteAsync(BuildFrame(type, flags, streamId, payload), _ct);
 
         public static byte[] BuildFrame(byte type, byte flags, uint streamId, byte[] payload)
         {

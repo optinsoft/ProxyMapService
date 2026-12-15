@@ -9,7 +9,7 @@ namespace ProxyMapService.Proxy.Proto
         {
             if (context.IncomingStream == null) return;
             byte[] bytes = [0x05, (byte)status, 0x0, 0x01, 0x0, 0x0, 0x0, 0x0, 0x10, 0x10];
-            await context.IncomingStream.WriteAsync(bytes, context.Token);
+            await context.IncomingStream.WriteAsync(bytes, context.Ct);
         }
 
         public static async Task Socks5ReplyNoMethod(SessionContext context)
@@ -21,7 +21,7 @@ namespace ProxyMapService.Proxy.Proto
         {
             if (context.IncomingStream == null) return;
             byte[] bytes = [0x05, method];
-            await context.IncomingStream.WriteAsync(bytes, context.Token);
+            await context.IncomingStream.WriteAsync(bytes, context.Ct);
         }
 
         public static async Task Socks5ReplyAuthenticated(SessionContext context)
@@ -38,13 +38,13 @@ namespace ProxyMapService.Proxy.Proto
         {
             if (context.IncomingStream == null) return;
             byte[] bytes = [0x01, result];
-            await context.IncomingStream.WriteAsync(bytes, context.Token);
+            await context.IncomingStream.WriteAsync(bytes, context.Ct);
         }
 
         public static async Task SendSocks5Request(SessionContext context, byte[] requestBytes)
         {
             if (context.OutgoingStream == null) return;
-            await context.OutgoingStream.WriteAsync(requestBytes, context.Token);
+            await context.OutgoingStream.WriteAsync(requestBytes, context.Ct);
         }
 
         public static async Task<byte[]?> ReadConnectRequest(SessionContext context)
@@ -58,21 +58,21 @@ namespace ProxyMapService.Proxy.Proto
             context.IncomingStream.PauseReadCount();
             try
             {
-                int bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Token);
+                int bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Ct);
                 if (bytesRead <= 0) return null;
                 memoryStream.Write(readBuffer, 0, bytesRead);
 
                 if (readBuffer[0] != 0x05) return null;
 
-                bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Token);
+                bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Ct);
                 if (bytesRead <= 0) return null;
                 memoryStream.Write(readBuffer, 0, bytesRead);
 
-                bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Token);
+                bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Ct);
                 if (bytesRead <= 0) return null;
                 memoryStream.Write(readBuffer, 0, bytesRead);
 
-                bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Token);
+                bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Ct);
                 if (bytesRead <= 0) return null;
                 memoryStream.Write(readBuffer, 0, bytesRead);
 
@@ -85,7 +85,7 @@ namespace ProxyMapService.Proxy.Proto
                         alen = 4;
                         break;
                     case 0x03:
-                        bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Token);
+                        bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Ct);
                         if (bytesRead <= 0) return null;
                         memoryStream.Write(readBuffer, 0, bytesRead);
                         alen = (int)readBuffer[0];
@@ -99,7 +99,7 @@ namespace ProxyMapService.Proxy.Proto
 
                 for (int i = 0; i < alen + 2; ++i)
                 {
-                    bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Token);
+                    bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Ct);
                     if (bytesRead <= 0) return null;
                     memoryStream.Write(readBuffer, 0, bytesRead);
                 }
@@ -128,13 +128,13 @@ namespace ProxyMapService.Proxy.Proto
             context.IncomingStream.PauseReadCount();
             try
             {
-                int bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Token);
+                int bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Ct);
                 if (bytesRead <= 0) return null;
                 memoryStream.Write(readBuffer, 0, bytesRead);
 
                 if (readBuffer[0] != 0x01) return null;
 
-                bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Token);
+                bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Ct);
                 if (bytesRead <= 0) return null;
                 memoryStream.Write(readBuffer, 0, bytesRead);
 
@@ -142,12 +142,12 @@ namespace ProxyMapService.Proxy.Proto
 
                 for (int i = 0; i < ulen; ++i)
                 {
-                    bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Token);
+                    bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Ct);
                     if (bytesRead <= 0) return null;
                     memoryStream.Write(readBuffer, 0, bytesRead);
                 }
 
-                bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Token);
+                bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Ct);
                 if (bytesRead <= 0) return null;
                 memoryStream.Write(readBuffer, 0, bytesRead);
 
@@ -155,7 +155,7 @@ namespace ProxyMapService.Proxy.Proto
 
                 for (int i = 0; i < plen; ++i)
                 {
-                    bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Token);
+                    bytesRead = await context.IncomingStream.ReadAsync(readBuffer.AsMemory(0, 1), context.Ct);
                     if (bytesRead <= 0) return null;
                     memoryStream.Write(readBuffer, 0, bytesRead);
                 }
@@ -182,7 +182,7 @@ namespace ProxyMapService.Proxy.Proto
             byte atyp = 0;
             do
             {
-                bytesRead = await context.OutgoingStream.ReadAsync(readBuffer.AsMemory(bufferPos, 1), context.Token);
+                bytesRead = await context.OutgoingStream.ReadAsync(readBuffer.AsMemory(bufferPos, 1), context.Ct);
                 if (bytesRead <= 0) return null;
                 if (bufferPos == 3)
                 {
@@ -224,7 +224,7 @@ namespace ProxyMapService.Proxy.Proto
             {
                 do
                 {
-                    bytesRead = await context.OutgoingStream.ReadAsync(readBuffer.AsMemory(bufferPos, 1), context.Token);
+                    bytesRead = await context.OutgoingStream.ReadAsync(readBuffer.AsMemory(bufferPos, 1), context.Ct);
                     if (bytesRead <= 0) return null;
                     bufferPos += 1;
                 } while (bufferPos < length);

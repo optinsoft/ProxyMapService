@@ -34,10 +34,10 @@ namespace ProxyMapService.Proxy.Tunnels
             _observer = observer;
         }
 
-        protected override async Task ProcessAsync(ReadOnlyMemory<byte> data, CancellationToken token)
+        protected override async Task ProcessAsync(ReadOnlyMemory<byte> data, CancellationToken ct)
         {
             // forwarding first: analysis must not add latency and cannot break it
-            await SendRawAsync(data, token);
+            await SendRawAsync(data, ct);
             _observer.Feed(H2Direction.ClientToServer, data.Span);
         }
     }

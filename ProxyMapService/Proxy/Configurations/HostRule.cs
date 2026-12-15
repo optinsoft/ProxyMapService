@@ -58,12 +58,13 @@ namespace ProxyMapService.Proxy.Configurations
         /// <summary>
         /// Partial override of the global SslClientOptions for connections to this host.
         /// </summary>
-        public SslClientOptionsOverride? SslClientOptions { get; set; }
+        public SslClientConfigOverride? SslClientOptions { get; set; }
         /// <summary>
         /// Partial override of the global SslServerOptions (e.g. a dedicated server certificate)
         /// for connections to this host.
         /// </summary>
-        public SslServerOptionsOverride? SslServerOptions { get; set; }
+        public SslServerConfigOverride? SslServerOptions { get; set; }
+        public DnsConfigOverride? DnsOptions { get; set; }
         public ProxyServer? ProxyServer { get; set; }
         public string? WireGuardTunnel { get; set; }
         public string? RootDir { get; set; }

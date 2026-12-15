@@ -12,10 +12,10 @@ namespace ProxyMapService.Proxy.Counters
     public interface ITunnelStream
     {
         /// <summary>Tunnel read.</summary>
-        ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default);
+        ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default);
 
         /// <summary>Tunnel write.</summary>
-        ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default);
+        ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default);
 
         /// <summary>Raised when the stream reached EOF (the remote side closed the connection).</summary>
         event EventHandler? DisconnectHandler;

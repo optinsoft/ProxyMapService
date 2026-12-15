@@ -37,14 +37,18 @@ namespace ProxyMapService.Proxy.Handlers
 
             try
             {
-                context.OutgoingEndPoint = await HostAddress.GetIPEndPoint(context.ProxyServer.Host, context.ProxyServer.Port);
+                //context.OutgoingEndPoint = await HostAddress.GetIPEndPoint(context.ProxyServer.Host, context.ProxyServer.Port);
+                context.OutgoingEndPoint = await context.OutgoingConnection.ResolveEndPointAsync(
+                    context.ProxyServer.Host,
+                    context.ProxyServer.Port,
+                    context.Ct);
                 if (context.RoutingLoopDetector.IsSelfTargeting(context.OutgoingEndPoint.Address, context.OutgoingEndPoint.Port))
                 {
                     context.Logger.LogRoutingLoopPrevented(context.OutgoingEndPoint);
                 }
                 else
                 {
-                    await context.OutgoingConnection.ConnectAsync(context.OutgoingEndPoint, context.Token);
+                    await context.OutgoingConnection.ConnectAsync(context.OutgoingEndPoint, context.Ct);
                     connected = true;
                 }
             }

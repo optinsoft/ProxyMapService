@@ -1,5 +1,3 @@
-using System.Security.Cryptography.X509Certificates;
-
 namespace ProxyMapService.Proxy.Configurations
 {
     /// <summary>
@@ -9,7 +7,7 @@ namespace ProxyMapService.Proxy.Configurations
     /// inherited from the global configuration; the rest are left unchanged.
     /// Precedence: global SslServerOptions &lt; Listen.SslServerOptions &lt; HostRule.SslServerOptions.
     /// </summary>
-    public class SslServerOptionsOverride
+    public class SslServerConfigOverride
     {
         public string? EnabledSslProtocols { get; set; }
         public bool? ClientCertificateRequired { get; set; }

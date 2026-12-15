@@ -29,21 +29,21 @@ namespace ProxyMapService.Proxy.Ssl
         public static SslClientAuthenticationOptions BuildSslClientOptions(
             SessionContext context)
         {
-            var protocols = ParseProtocols(context.SslClientConfig.EnabledSslProtocols);
+            var protocols = ParseProtocols(context.SslClientOptions.EnabledSslProtocols);
             var sslOptions = new SslClientAuthenticationOptions
             {
                 TargetHost = context.UpstreamServerName ?? context.Host.Hostname,
                 EnabledSslProtocols = protocols,
-                CertificateRevocationCheckMode = context.SslClientConfig.CheckCertificateRevocation
+                CertificateRevocationCheckMode = context.SslClientOptions.CheckCertificateRevocation
                     ? X509RevocationMode.Online
                     : X509RevocationMode.NoCheck,
-                ApplicationProtocols = context.SslClientConfig.ApplicationProtocols
+                ApplicationProtocols = context.SslClientOptions.ApplicationProtocols
                     .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
                     .Select(p => new SslApplicationProtocol(p.Trim()))
                     .ToList()
             };
 
-            var trustedCas = GetTrustedCAs(context.SslClientConfig);
+            var trustedCas = GetTrustedCAs(context.SslClientOptions);
             if (trustedCas.Count > 0)
             {
                 // If IgnoreCertificateErrors is set, TunnelHandler will override this callback
@@ -99,7 +99,7 @@ namespace ProxyMapService.Proxy.Ssl
             return false;
         }
 
-        private static IReadOnlyList<X509Certificate2> GetTrustedCAs(SslClientOptionsConfig config)
+        private static IReadOnlyList<X509Certificate2> GetTrustedCAs(SslClientConfig config)
         {
             if (config.TrustedCAs.Count == 0) return [];
 
@@ -111,7 +111,7 @@ namespace ProxyMapService.Proxy.Ssl
                     .ToList());
         }
 
-        private static string BuildTrustedCaKey(SslClientOptionsConfig config)
+        private static string BuildTrustedCaKey(SslClientConfig config)
         {
             return string.Join("|", config.TrustedCAs.Select(ca =>
                 $"{ca.PemFile ?? ""};{ca.CerFile ?? ""};{ca.StoreLocation ?? ""};{ca.StoreName ?? ""};{ca.Subject ?? ""}"));
@@ -164,16 +164,16 @@ namespace ProxyMapService.Proxy.Ssl
         public static SslServerAuthenticationOptions BuildSslServerOptions(
             SessionContext context, X509Certificate2 serverCertificate)
         {
-            var protocols = ParseProtocols(context.SslServerConfig.EnabledSslProtocols);
+            var protocols = ParseProtocols(context.SslServerOptions.EnabledSslProtocols);
             return new SslServerAuthenticationOptions
             {
                 EnabledSslProtocols = protocols,
-                ClientCertificateRequired = context.SslServerConfig.ClientCertificateRequired,
+                ClientCertificateRequired = context.SslServerOptions.ClientCertificateRequired,
                 ServerCertificate = serverCertificate,
-                CertificateRevocationCheckMode = context.SslServerConfig.CheckCertificateRevocation
+                CertificateRevocationCheckMode = context.SslServerOptions.CheckCertificateRevocation
                     ? X509RevocationMode.Online
                     : X509RevocationMode.NoCheck,
-                ApplicationProtocols = context.SslServerConfig.ApplicationProtocols
+                ApplicationProtocols = context.SslServerOptions.ApplicationProtocols
                     .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
                     .Select(p => new SslApplicationProtocol(p.Trim()))
                     .ToList()

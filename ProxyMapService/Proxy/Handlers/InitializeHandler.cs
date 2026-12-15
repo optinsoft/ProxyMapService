@@ -26,7 +26,7 @@ namespace ProxyMapService.Proxy.Handlers
                     return await RunReverse(context);
                 }
 
-                var requestHeaderBytes = await context.IncomingHeaderStream.ReadHeaderBytes(context.IncomingStream, context.Token);
+                var requestHeaderBytes = await context.IncomingHeaderStream.ReadHeaderBytes(context.IncomingStream, context.Ct);
                 switch (context.IncomingHeaderStream.ProtocolType)
                 {
                     case ProtocolTypeEnum.Http:
@@ -112,7 +112,7 @@ namespace ProxyMapService.Proxy.Handlers
                 {
                     SslMode.Yes => true,
                     SslMode.No => false,
-                    _ => await context.IncomingStream!.PeekTlsRecordAsync(context.Token) != null
+                    _ => await context.IncomingStream!.PeekTlsRecordAsync(context.Ct) != null
                 };
                 if (isTls)
                 {
@@ -124,7 +124,7 @@ namespace ProxyMapService.Proxy.Handlers
                 // SOCKS/proxy traffic for something else — in reverse mode everything
                 // that does not parse as HTTP is simply terminated.
                 context.IncomingHeaderStream.ProtocolType = ProtocolTypeEnum.Http;
-                var requestHeaderBytes = await context.IncomingHeaderStream.ReadHeaderBytes(context.IncomingStream, context.Token);
+                var requestHeaderBytes = await context.IncomingHeaderStream.ReadHeaderBytes(context.IncomingStream, context.Ct);
                 if (requestHeaderBytes == null)
                 {
                     context.Logger.LogReadHeaderFailed("HTTP (reverse)");

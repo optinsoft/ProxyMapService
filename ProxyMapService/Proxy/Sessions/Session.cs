@@ -1,7 +1,9 @@
 ﻿using ProxyMapService.Proxy.Authenticator;
 using ProxyMapService.Proxy.Cache;
 using ProxyMapService.Proxy.Configurations;
+using ProxyMapService.Proxy.Connections;
 using ProxyMapService.Proxy.Counters;
+using ProxyMapService.Proxy.DnsResolver;
 using ProxyMapService.Proxy.Handlers;
 using ProxyMapService.Proxy.Providers;
 using ProxyMapService.Proxy.RoutingLoopDetector;
@@ -79,12 +81,13 @@ namespace ProxyMapService.Proxy.Sessions
         internal static volatile bool LogStepEnabled = false;
 
         public static async Task Run(System.Net.IPEndPoint inboundEndpoint, TcpClient incomingClient, 
-            ProxyMapping mapping, IRoutingLoopDetector loopDetector, SessionAPIConfig sessionAPI, 
-            IProxyProvider proxyProvider, IProxyAuthenticator proxyAuthenticator, 
+            ProxyMapping mapping, IRoutingLoopDetector loopDetector, 
+            SessionAPIConfig sessionAPI, IProxyProvider proxyProvider, IProxyAuthenticator proxyAuthenticator, 
             ISessionManager sessionManager, List<HostRule> hostRules, 
             List<CacheRule> cacheRules, CacheManager cacheManager,
-            HttpConfig httpConfig, SslClientOptionsConfig sslClientConfig, SslServerOptionsConfig sslServerConfig,
-            ProxyCounters proxyCounters, ILogger logger, CancellationToken token)
+            HttpConfig httpOptions, SslClientConfig sslClientOptions, SslServerConfig sslServerOptions,
+            DnsConfig dnsOptions, SmartDnsResolver dnsResolver, IDnsProvider dnsProvider,
+            ProxyCounters proxyCounters, ILogger logger, CancellationToken ct)
         {
             var incomingEndPoint = incomingClient.Client.RemoteEndPoint;
             if (incomingEndPoint is System.Net.IPEndPoint ipEndPoint)
@@ -100,7 +103,7 @@ namespace ProxyMapService.Proxy.Sessions
             X509Certificate2? serverCertificate, caCertificate;
             try
             {
-                serverCertificate = sslServerConfig.ServerCertificate.Certificate;
+                serverCertificate = sslServerOptions.ServerCertificate.Certificate;
             }
             catch (Exception ex)
             {
@@ -110,7 +113,7 @@ namespace ProxyMapService.Proxy.Sessions
             }
             try
             {
-                caCertificate = sslServerConfig.CACertificate.Certificate;
+                caCertificate = sslServerOptions.CACertificate.Certificate;
             }
             catch (Exception ex)
             {
@@ -126,8 +129,9 @@ namespace ProxyMapService.Proxy.Sessions
                     serverCertificate, caCertificate,
                     proxyProvider, proxyAuthenticator, sessionManager,
                     hostRules, cacheRules, cacheManager, 
-                    httpConfig, sslClientConfig, sslServerConfig,
-                    proxyCounters, logger, token);
+                    httpOptions, sslClientOptions, sslServerOptions, 
+                    dnsOptions, dnsResolver, dnsProvider, 
+                    proxyCounters, logger, ct);
                 proxyCounters.SessionsCounter?.OnSessionStarted(context);
                 var step = HandleStep.Initialize;
                 do

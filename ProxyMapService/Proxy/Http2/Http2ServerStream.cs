@@ -21,7 +21,7 @@
         public IReadOnlyList<H2Header> Headers { get; }
 
         /// <summary>Cancelled if the client sent RST_STREAM or the connection is closed.</summary>
-        public CancellationToken Token => _cts.Token;
+        public CancellationToken Ct => _cts.Token;
 
         internal volatile bool RemoteEnded;
         internal bool ResponseStarted;

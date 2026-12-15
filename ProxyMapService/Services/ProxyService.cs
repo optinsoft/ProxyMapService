@@ -8,6 +8,7 @@ using ProxyMapService.Proxy;
 using ProxyMapService.Proxy.Cache;
 using ProxyMapService.Proxy.Configurations;
 using ProxyMapService.Proxy.Counters;
+using ProxyMapService.Proxy.DnsResolver;
 using ProxyMapService.Proxy.Handlers;
 using ProxyMapService.Proxy.Http2;
 using ProxyMapService.Proxy.RoutingLoopDetector;
@@ -24,6 +25,7 @@ namespace ProxyMapService.Services
         private readonly IConfiguration _configuration;
         private readonly ILogger _logger;
         private readonly ILogger _sessionLogger;
+        private readonly SmartDnsResolver _dnsResolver;
         private readonly ProxyCounters _proxyCounters;
         private readonly HostsCounter _hostsCounter;
         private readonly BytesLogger _bytesLogger;
@@ -45,7 +47,7 @@ namespace ProxyMapService.Services
         // certificates from it long after StartProxyMappingTasks() has returned.
         // Disposed here when the service is shut down (DI container disposes the singleton),
         // or in StartProxyMappingTasks() when the service is restarted.
-        private SslServerOptionsConfig? _sslServerOptions;
+        private SslServerConfig? _sslServerOptions;
         private readonly List<WireGuardConfig> _wireguardTunnels = [];
         private readonly List<IConfigurationRoot> _wireguardFileConfigurations = [];
 
@@ -65,10 +67,11 @@ namespace ProxyMapService.Services
             _configuration = configuration;
             _logger = logger;
             _sessionLogger = loggerFactory.CreateLogger("ProxySession");
-            _proxyCounters = new ProxyCounters();
-            _hostsCounter = new HostsCounter();
-            _bytesLogger = new BytesLogger(_sessionLogger);
-            _certManager = new CertManager(_logger);
+            _dnsResolver = new();
+            _proxyCounters = new();
+            _hostsCounter = new();
+            _bytesLogger = new(_sessionLogger);
+            _certManager = new(_logger);
             var HostStatsEnabled = _configuration.GetSection("HostStats")?.GetValue<bool>("Enabled") ?? false;
             if (HostStatsEnabled)
             {
@@ -209,8 +212,8 @@ namespace ProxyMapService.Services
             LoadWireGuardTunnels();
 
             var sessionAPI = _configuration.GetSection("SessionAPI").Get<SessionAPIConfig>() ?? new SessionAPIConfig();
-            var httpConfig = _configuration.GetSection("HTTP").Get<HttpConfig>() ?? new HttpConfig();
-            var sslClientOptions = _configuration.GetSection("SslClientOptions").Get<SslClientOptionsConfig>() ?? new SslClientOptionsConfig();
+            var httpOptions = _configuration.GetSection("HTTP").Get<HttpConfig>() ?? new HttpConfig();
+            var sslClientOptions = _configuration.GetSection("SslClientOptions").Get<SslClientConfig>() ?? new SslClientConfig();
             
             _sslServerOptions?.Dispose();
             // Bind via ConfigurationTopLayerBinder so that ServerCertificate/CACertificate are
@@ -230,6 +233,8 @@ namespace ProxyMapService.Services
                 _logger.LogWarning("[ProxyService.{}] Failed to load SSL server options certificates: {ErrorMessage}",
                     _serviceId, ex.Message);
             }
+
+            var dnsOptions = ConfigurationTopLayerBinder.GetDnsOptions(_configuration);
 
             var detailedLogging = _configuration.GetSection("DetailedLogging");
             Session.LogStepEnabled = detailedLogging.GetValue<bool>("LogStep", false);
@@ -255,7 +260,7 @@ namespace ProxyMapService.Services
             _certManager.CreateProxyMapRootCertificate("DO_NOT_TRUST_ProxyMapRoot");
 
             _cts = new CancellationTokenSource();
-            CancellationToken cancellationToken = _stoppingToken == CancellationToken.None
+            CancellationToken ct = _stoppingToken == CancellationToken.None
                 ? _cts.Token
                 : CancellationTokenSource.CreateLinkedTokenSource(_stoppingToken, _cts.Token).Token;
             string serviceId = _serviceId;
@@ -282,8 +287,10 @@ namespace ProxyMapService.Services
                 {
                     tasks.Add(new ProxyMapper(mapping, _listenPorts, _routingLoopDetector,
                         sessionAPI, _hostRules, _cacheRules, _cacheManager,
-                        httpConfig, sslClientOptions, sslServerOptions, _proxyCounters,
-                        _logger, _sessionLogger, _maxListenerStartRetries, cancellationToken).Start());
+                        httpOptions, sslClientOptions, sslServerOptions, 
+                        dnsOptions, _dnsResolver, _proxyCounters, 
+                        _logger, _sessionLogger, _maxListenerStartRetries, 
+                        ct).Start());
                 }
             }
             _started = true;
@@ -298,7 +305,7 @@ namespace ProxyMapService.Services
                         "[ProxyService.{}] Proxy mapping tasks have been terminated at {}. Cancellation {} requested.",
                         serviceId,
                         DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff"),
-                        cancellationToken.IsCancellationRequested ? "has been" : "is not");
+                        ct.IsCancellationRequested ? "has been" : "is not");
                 }, 
                 TaskContinuationOptions.None);
             _logger.LogInformation(

@@ -2,7 +2,9 @@
 using ProxyMapService.Proxy.Authenticator;
 using ProxyMapService.Proxy.Cache;
 using ProxyMapService.Proxy.Configurations;
+using ProxyMapService.Proxy.Connections;
 using ProxyMapService.Proxy.Counters;
+using ProxyMapService.Proxy.DnsResolver;
 using ProxyMapService.Proxy.Listeners;
 using ProxyMapService.Proxy.Providers;
 using ProxyMapService.Proxy.RoutingLoopDetector;
@@ -13,8 +15,9 @@ namespace ProxyMapService.Proxy
 {
     public class ProxyMapper(ProxyMapping mapping, List<PortRange> listenPorts,
         IRoutingLoopDetector loopDetector, SessionAPIConfig sessionAPI, List<HostRule> hostRules, 
-        List<CacheRule> cacheRules, CacheManager cacheManager, HttpConfig httpConfig,
-        SslClientOptionsConfig sslClientConfig, SslServerOptionsConfig sslServerConfig,
+        List<CacheRule> cacheRules, CacheManager cacheManager, HttpConfig httpOptions,
+        SslClientConfig sslClientOptions, SslServerConfig sslServerOptions,
+        DnsConfig dnsOptions, SmartDnsResolver dnsResolver, 
         ProxyCounters proxyCounters, ILogger serviceLogger, ILogger sessionLogger, 
         int maxListenerStartRetries, CancellationToken stoppingToken)
     {
@@ -105,18 +108,23 @@ namespace ProxyMapService.Proxy
 
             // Effective SSL configs for this listening port range:
             // global SslClient/SslServerOptions overridden by mapping.Listen.SslClient/SslServerOptions.
-            SslClientOptionsConfig listenSslClientConfig = sslClientConfig.ApplyOverride(mapping.Listen.SslClientOptions);
-            SslServerOptionsConfig listenSslServerConfig = sslServerConfig.ApplyOverride(mapping.Listen.SslServerOptions);
+            var listenSslClientOptions = sslClientOptions.ApplyOverride(mapping.Listen.SslClientOptions);
+            var listenSslServerOptions = sslServerOptions.ApplyOverride(mapping.Listen.SslServerOptions);
+            var listenDnsOptions = dnsOptions.ApplyOverride(mapping.Listen.DnsOptions);
+
+            IDnsProvider listenDnsProvider = listenDnsOptions.Mode == DnsMode.Custom
+                ? new RawUdpDnsProvider(DirectUdpDnsTransport.Instance, listenDnsOptions.ParsedServers)
+                : new SystemDnsProvider(TimeSpan.FromSeconds(listenDnsOptions.MinCacheTtlSeconds));
 
             SessionManager sessionManager = new(sessionLogger);
 
-            async void incomingClientHandler(TcpClient client, CancellationToken token)
+            async void incomingClientHandler(TcpClient client, CancellationToken ct)
             {
-                await Session.Run(inboundEndPoint, client, mapping, loopDetector,
-                    sessionAPI, proxyProvider, proxyAuthenticator, sessionManager,
-                    hostRules, _cacheRules ?? cacheRules, cacheManager, 
-                    httpConfig, listenSslClientConfig, listenSslServerConfig,
-                    proxyCounters, sessionLogger, token);
+                await Session.Run(inboundEndPoint, client,
+                    mapping, loopDetector, sessionAPI, proxyProvider, proxyAuthenticator, 
+                    sessionManager, hostRules, _cacheRules ?? cacheRules, cacheManager, 
+                    httpOptions, listenSslClientOptions, listenSslServerOptions,
+                    listenDnsOptions, dnsResolver, listenDnsProvider, proxyCounters, sessionLogger, ct);
             }
 
             using var listener = new Listener(inboundEndPoint, incomingClientHandler, serviceLogger, dualMode);

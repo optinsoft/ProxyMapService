@@ -35,21 +35,21 @@ namespace ProxyMapService.Proxy.Headers
             get { return _delimiterCounter; } 
         }
 
-        public async Task<byte[]?> ReadHeaderBytes(CountingStream? client, CancellationToken token)
+        public async Task<byte[]?> ReadHeaderBytes(CountingStream? client, CancellationToken ct)
         {
             if (client == null) return null;
             client.PauseReadCount();
             try
             {
-                if (await ReadByte(client, token) == null)
+                if (await ReadByte(client, ct) == null)
                 {
                     return null;
                 }
                 return _protocolType switch
                 {
-                    ProtocolTypeEnum.Http => await ReadHttpHeaderBytes(client, token),
-                    ProtocolTypeEnum.Socks4 => await ReadSocks4HeaderBytes(client, token),
-                    ProtocolTypeEnum.Socks5 => await ReadSocks5HeaderBytes(client, token),
+                    ProtocolTypeEnum.Http => await ReadHttpHeaderBytes(client, ct),
+                    ProtocolTypeEnum.Socks4 => await ReadSocks4HeaderBytes(client, ct),
+                    ProtocolTypeEnum.Socks5 => await ReadSocks5HeaderBytes(client, ct),
                     _ => null,
                 };
             }
@@ -64,7 +64,7 @@ namespace ProxyMapService.Proxy.Headers
             }
         }
 
-        private async Task<byte?> ReadByte(CountingStream client, CancellationToken token)
+        private async Task<byte?> ReadByte(CountingStream client, CancellationToken ct)
         {
             if (_bufferPos >= BufferSize)
             {
@@ -72,7 +72,7 @@ namespace ProxyMapService.Proxy.Headers
                 _bufferPos = 0;
             }
 
-            int bytesRead = await client.ReadAsync(_readBuffer.AsMemory(_bufferPos, 1), token);
+            int bytesRead = await client.ReadAsync(_readBuffer.AsMemory(_bufferPos, 1), ct);
             if (bytesRead <= 0) return null;
 
             _memoryStream.Write(_readBuffer, _bufferPos, bytesRead);
@@ -102,7 +102,7 @@ namespace ProxyMapService.Proxy.Headers
             return byteValue;
         }
 
-        private async Task<byte[]?> ReadHttpHeaderBytes(CountingStream client, CancellationToken token)
+        private async Task<byte[]?> ReadHttpHeaderBytes(CountingStream client, CancellationToken ct)
         {
             if (_protocolType != ProtocolTypeEnum.Http)
             { 
@@ -110,7 +110,7 @@ namespace ProxyMapService.Proxy.Headers
             }
             while (_delimiterCounter < Delimiter.Length)
             {
-                if (await ReadByte(client, token) == null)
+                if (await ReadByte(client, ct) == null)
                 {
                     break;
                 }
@@ -118,15 +118,15 @@ namespace ProxyMapService.Proxy.Headers
             return _delimiterCounter == Delimiter.Length ? _memoryStream.ToArray() : null;
         }
 
-        private async Task<byte[]?> ReadSocks4HeaderBytes(CountingStream client, CancellationToken token)
+        private async Task<byte[]?> ReadSocks4HeaderBytes(CountingStream client, CancellationToken ct)
         {
-            byte? CD = await ReadByte(client, token);
+            byte? CD = await ReadByte(client, ct);
             if (CD == null)
             {
                 return null;
             }
             for (int i = 0; i < 6; i++) {
-                if (await ReadByte(client, token) == null)
+                if (await ReadByte(client, ct) == null)
                 {
                     break;
                 }
@@ -138,7 +138,7 @@ namespace ProxyMapService.Proxy.Headers
                 byte? nullByte;
                 do
                 {
-                    nullByte = await ReadByte(client, token);
+                    nullByte = await ReadByte(client, ct);
                     if (nullByte == null)
                     {
                         return null;
@@ -149,9 +149,9 @@ namespace ProxyMapService.Proxy.Headers
             return _memoryStream.ToArray();
         }
 
-        private async Task<byte[]?> ReadSocks5HeaderBytes(CountingStream client, CancellationToken token)
+        private async Task<byte[]?> ReadSocks5HeaderBytes(CountingStream client, CancellationToken ct)
         {
-            byte? NMethods = await ReadByte(client, token);
+            byte? NMethods = await ReadByte(client, ct);
 
             if (NMethods == null)
             {
@@ -160,7 +160,7 @@ namespace ProxyMapService.Proxy.Headers
 
             for (int i = 0; i < (int)NMethods; ++i)
             {
-                if (await ReadByte(client, token) == null)
+                if (await ReadByte(client, ct) == null)
                 {
                     break;
                 }

@@ -9,12 +9,12 @@ namespace ProxyMapService.Proxy.Ws
 
         public bool IsOpen() => Socket.State == WebSocketState.Open;
 
-        public async Task SendTextAsync(byte[] bytes, CancellationToken token)
+        public async Task SendTextAsync(byte[] bytes, CancellationToken ct)
         {
-            await _sendLock.WaitAsync(token);
+            await _sendLock.WaitAsync(ct);
             try
             {
-                await Socket.SendAsync(bytes, WebSocketMessageType.Text, true, token);
+                await Socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
             }
             finally
             {

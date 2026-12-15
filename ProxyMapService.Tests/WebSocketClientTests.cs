@@ -497,14 +497,14 @@ namespace ProxyMapService.Tests
         }
 
         private static Task SendAsync(
-            ClientWebSocket ws, byte[] data, WebSocketMessageType type, CancellationToken token) =>
-            ws.SendAsync(new ArraySegment<byte>(data), type, endOfMessage: true, token);
+            ClientWebSocket ws, byte[] data, WebSocketMessageType type, CancellationToken ct) =>
+            ws.SendAsync(new ArraySegment<byte>(data), type, endOfMessage: true, ct);
 
         /// <summary>
         /// Reads one complete message (all fragments). Fails if a Close frame arrives instead.
         /// </summary>
         private static async Task<(WebSocketMessageType Type, byte[] Data)> ReceiveMessageAsync(
-            ClientWebSocket ws, CancellationToken token)
+            ClientWebSocket ws, CancellationToken ct)
         {
             var buffer = new byte[8192];
             using var ms = new MemoryStream();
@@ -513,7 +513,7 @@ namespace ProxyMapService.Tests
 
             do
             {
-                result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), token);
+                result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
 
                 Assert.NotEqual(WebSocketMessageType.Close, result.MessageType);
 
@@ -545,14 +545,14 @@ namespace ProxyMapService.Tests
         }
 
         // Read byte by byte to avoid "eating" the WebSocket frames that follow \r\n\r\n.
-        private static async Task<string> ReadHeadersAsync(Stream stream, CancellationToken token)
+        private static async Task<string> ReadHeadersAsync(Stream stream, CancellationToken ct)
         {
             var sb = new StringBuilder();
             var one = new byte[1];
 
             while (!sb.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
             {
-                int n = await stream.ReadAsync(one, token);
+                int n = await stream.ReadAsync(one, ct);
                 if (n == 0)
                 {
                     throw new EndOfStreamException("Connection closed while reading headers");

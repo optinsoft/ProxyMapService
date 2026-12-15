@@ -35,7 +35,7 @@ namespace ProxyMapService.Proxy.Tunnels
             _conn = conn;
         }
 
-        protected override async Task SendHeaderAsync(string[] lines, IHttpBodyTracker tracker, CancellationToken token)
+        protected override async Task SendHeaderAsync(string[] lines, IHttpBodyTracker tracker, CancellationToken ct)
         {
             var h = new HttpRequestHeader(lines);
             if (!Http1Http2Converter.TryBuildRequest(h, true, out var headers, out var err))
@@ -43,10 +43,10 @@ namespace ProxyMapService.Proxy.Tunnels
                 await HttpProto.HttpReplyNotImplemented(_context, h, (Stream)_source, err);
                 throw new IOException(err);
             }
-            _streamId = await _conn.BeginRequestAsync(h.HTTPVerb!, h.KeepAlive, headers, endStream: tracker.Completed, token);
+            _streamId = await _conn.BeginRequestAsync(h.HTTPVerb!, h.KeepAlive, headers, endStream: tracker.Completed, ct);
         }
 
-        protected override async Task SendBodyAsync(ReadOnlyMemory<byte> bytes, IHttpBodyTracker tracker, CancellationToken token)
+        protected override async Task SendBodyAsync(ReadOnlyMemory<byte> bytes, IHttpBodyTracker tracker, CancellationToken ct)
         {
             var ranges = tracker.Payload;
             bool done = tracker.Completed;
@@ -54,11 +54,11 @@ namespace ProxyMapService.Proxy.Tunnels
             bool hasTrailers = trailers is { Count: > 0 };
             for (int i = 0; i < ranges.Count; i++)
                 await _conn.SendDataAsync(_streamId, bytes.Slice(ranges[i].Offset, ranges[i].Length),
-                    done && !hasTrailers && i == ranges.Count - 1, token);
+                    done && !hasTrailers && i == ranges.Count - 1, ct);
             if (done)
             {
-                if (hasTrailers) await _conn.SendTrailersAsync(_streamId, Http1Http2Converter.BuildTrailers(trailers!), token);
-                else if (ranges.Count == 0) await _conn.SendDataAsync(_streamId, default, true, token);
+                if (hasTrailers) await _conn.SendTrailersAsync(_streamId, Http1Http2Converter.BuildTrailers(trailers!), ct);
+                else if (ranges.Count == 0) await _conn.SendDataAsync(_streamId, default, true, ct);
                 _conn.MarkRequestEnded();
             }
         }

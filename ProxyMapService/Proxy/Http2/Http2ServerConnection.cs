@@ -60,9 +60,9 @@ namespace ProxyMapService.Proxy.Http2
         // ---------------- main loop ----------------
 
         /// <param name="initial">Bytes already read from the stream (e.g., when detecting h2c by preface).</param>
-        public async Task RunAsync(ReadOnlyMemory<byte> initial, CancellationToken token)
+        public async Task RunAsync(ReadOnlyMemory<byte> initial, CancellationToken ct)
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             _ct = cts.Token;
 
             var reader = new H2FrameReader();
@@ -382,7 +382,7 @@ namespace ProxyMapService.Proxy.Http2
             catch (Exception ex)
             {
                 if (_logger != null) Http2Log.ServerHandlerFailed(_logger, s.StreamId, ex.GetType().Name, ex.Message);
-                if (!s.ResponseStarted && !s.Token.IsCancellationRequested)
+                if (!s.ResponseStarted && !s.Ct.IsCancellationRequested)
                 {
                     try { await SendHeadersAsync(s, 500, [("content-length", "0")], true); }
                     catch (Exception e) when (e is OperationCanceledException or IOException or ObjectDisposedException) { }
@@ -398,7 +398,7 @@ namespace ProxyMapService.Proxy.Http2
         {
             try
             {
-                if (!s.Token.IsCancellationRequested)
+                if (!s.Ct.IsCancellationRequested)
                 {
                     if (!s.ResponseEnded) await WriteRstAsync(s.StreamId, H2Error.InternalError);   // the handler did not finish the response
                     else if (!s.RemoteEnded) await WriteRstAsync(s.StreamId, H2Error.NoError);      // RFC 9113 8.1: response before the request body
@@ -469,7 +469,7 @@ namespace ProxyMapService.Proxy.Http2
             if (endStream) s.ResponseEnded = true;
 
             var block = _encoder.Encode(list).AsMemory();
-            await _writeLock.WaitAsync(s.Token); // HEADERS + CONTINUATION must not be interleaved with other frames
+            await _writeLock.WaitAsync(s.Ct); // HEADERS + CONTINUATION must not be interleaved with other frames
             try
             {
                 int max = _peerMaxFrame;
@@ -481,7 +481,7 @@ namespace ProxyMapService.Proxy.Http2
                     byte flags = 0;
                     if (block.IsEmpty) flags |= H2.EndHeaders;
                     if (first && endStream) flags |= H2.EndStream;
-                    await WriteFrameLockedAsync(first ? H2.Headers : H2.Continuation, flags, s.StreamId, part, s.Token);
+                    await WriteFrameLockedAsync(first ? H2.Headers : H2.Continuation, flags, s.StreamId, part, s.Ct);
                     first = false;
                 } while (!block.IsEmpty);
             }
@@ -498,7 +498,7 @@ namespace ProxyMapService.Proxy.Http2
                 if (endStream)
                 {
                     s.ResponseEnded = true;
-                    await WriteFrameAsync(H2.Data, H2.EndStream, s.StreamId, ReadOnlyMemory<byte>.Empty, s.Token);
+                    await WriteFrameAsync(H2.Data, H2.EndStream, s.StreamId, ReadOnlyMemory<byte>.Empty, s.Ct);
                 }
                 return;
             }
@@ -508,7 +508,7 @@ namespace ProxyMapService.Proxy.Http2
                 int n = await AcquireWindowAsync(s, data.Length);
                 bool last = endStream && n == data.Length;
                 if (last) s.ResponseEnded = true;
-                await WriteFrameAsync(H2.Data, last ? H2.EndStream : (byte)0, s.StreamId, data[..n], s.Token);
+                await WriteFrameAsync(H2.Data, last ? H2.EndStream : (byte)0, s.StreamId, data[..n], s.Ct);
                 data = data[n..];
             }
         }
@@ -520,7 +520,7 @@ namespace ProxyMapService.Proxy.Http2
                 Task wait;
                 lock (_sync)
                 {
-                    s.Token.ThrowIfCancellationRequested();
+                    s.Ct.ThrowIfCancellationRequested();
                     long n = Math.Min(Math.Min(want, _peerMaxFrame), Math.Min(_connWindow, s.Window));
                     if (n > 0)
                     {
@@ -530,7 +530,7 @@ namespace ProxyMapService.Proxy.Http2
                     }
                     wait = _signal.Task;
                 }
-                await wait.WaitAsync(s.Token);
+                await wait.WaitAsync(s.Ct);
             }
         }
     }

@@ -39,7 +39,10 @@ namespace ProxyMapService.Proxy.Handlers
             {
                 try
                 {
-                    System.Net.IPEndPoint hostEndPoint = await context.Host.GetIPEndPoint();
+                    System.Net.IPEndPoint hostEndPoint = await context.OutgoingConnection.ResolveEndPointAsync(
+                        context.Host.Hostname,
+                        context.Host.Port,
+                        context.Ct);
                     requestFirstLine = $"{http.HTTPVerb} {hostEndPoint.Address}:{hostEndPoint.Port} {http.HTTPProtocol}";
                 }
                 catch (Exception ex)
@@ -122,7 +125,7 @@ namespace ProxyMapService.Proxy.Handlers
                         return HandleStep.Tunnel;
                     }
 
-                    var responseHeaderBytes = await context.OutgoingHeaderStream.ReadHeaderBytes(context.OutgoingStream, context.Token);
+                    var responseHeaderBytes = await context.OutgoingHeaderStream.ReadHeaderBytes(context.OutgoingStream, context.Ct);
 
                     if (responseHeaderBytes != null)
                     {
@@ -163,7 +166,7 @@ namespace ProxyMapService.Proxy.Handlers
                         {
                             if (context.IncomingStream != null)
                             {
-                                await context.IncomingStream.WriteAsync(responseHeaderBytes, context.Token);
+                                await context.IncomingStream.WriteAsync(responseHeaderBytes, context.Ct);
                             }
                         }
                         return HandleStep.Tunnel;

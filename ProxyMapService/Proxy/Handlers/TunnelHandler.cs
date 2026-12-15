@@ -21,14 +21,14 @@ namespace ProxyMapService.Proxy.Handlers
 
         public async Task<HandleStep> Run(SessionContext context)
         {
-            if (context.IncomingStream != null && context.OutgoingStream != null && !context.Token.IsCancellationRequested)
+            if (context.IncomingStream != null && context.OutgoingStream != null && !context.Ct.IsCancellationRequested)
             {
                 byte[]? tlsRecord;
                 try
                 {
                     tlsRecord = context.SslMode == SslMode.No
                         ? null
-                        : await context.IncomingStream.PeekTlsRecordAsync(context.Token);
+                        : await context.IncomingStream.PeekTlsRecordAsync(context.Ct);
                 }
                 catch (Exception ex) when (ex is IOException or SocketException)
                 {
@@ -99,8 +99,8 @@ namespace ProxyMapService.Proxy.Handlers
                     ?? (ITunnelStream?)passthroughSplitStream
                     ?? context.OutgoingStream;
 
-                using var tunnelCts = CancellationTokenSource.CreateLinkedTokenSource(context.Token);
-                context.TunnelToken = tunnelCts.Token;
+                using var tunnelCts = CancellationTokenSource.CreateLinkedTokenSource(context.Ct);
+                context.TunnelCt = tunnelCts.Token;
 
                 var requestTunnelTask = RunRequestTunnel(
                     context,
@@ -126,7 +126,7 @@ namespace ProxyMapService.Proxy.Handlers
 
                     await Task.WhenAll(requestTunnelTask, responseTunnelTask);
                 }
-                catch (OperationCanceledException) when (context.Token.IsCancellationRequested)
+                catch (OperationCanceledException) when (context.Ct.IsCancellationRequested)
                 {
                 }
             }
@@ -254,7 +254,7 @@ namespace ProxyMapService.Proxy.Handlers
                         : null;
                     serverCertificate ??= tempCertificate ?? throw new NullServerCertificateException();
 
-                    await outgoingReady.Task.WaitAsync(context.TunnelToken);
+                    await outgoingReady.Task.WaitAsync(context.TunnelCt);
 
                     var sslServerOptions = SslOptionsFactory.BuildSslServerOptions(context, serverCertificate);
                     if (context.DowngradeIncomingToHttp1)
@@ -269,7 +269,7 @@ namespace ProxyMapService.Proxy.Handlers
                             sslServerOptions.ApplicationProtocols = null;
                     }
 
-                    await incomingSslStream.AuthenticateAsServerAsync(sslServerOptions, context.TunnelToken);
+                    await incomingSslStream.AuthenticateAsServerAsync(sslServerOptions, context.TunnelCt);
                     context.Logger.LogServerTLSHandshakeSucceeded(context.IncomingEndPoint, incomingSslStream.NegotiatedApplicationProtocol);
                     context.IncomingStream?.TransferHandlersTo(incomingStream);
                     context.IncomingHttp2 = (incomingSslStream.NegotiatedApplicationProtocol == SslApplicationProtocol.Http2);
@@ -278,7 +278,7 @@ namespace ProxyMapService.Proxy.Handlers
                 {
                     // Plaintext incoming: make sure the upstream TLS handshake has completed
                     // before the tunnel kind is chosen (OutgoingHttp2 becomes known).
-                    await outgoingReady.Task.WaitAsync(context.TunnelToken);
+                    await outgoingReady.Task.WaitAsync(context.TunnelCt);
                 }
 
                 // H1 -> H2 translation also applies when the incoming side is plaintext:
@@ -290,7 +290,7 @@ namespace ProxyMapService.Proxy.Handlers
                     // Every ITunnelStream implementation is a Stream (the interface only
                     // declares the tunnel members, not the full Stream surface).
                     context.OutgoingHttp2Client = new Http2ClientConnection((Stream)outgoingStream);
-                    await context.OutgoingHttp2Client.StartAsync(context.TunnelToken);
+                    await context.OutgoingHttp2Client.StartAsync(context.TunnelCt);
                 }
                 else if (incomingSslStream != null && context.IncomingHttp2 && context.OutgoingHttp2)
                 {
@@ -326,7 +326,7 @@ namespace ProxyMapService.Proxy.Handlers
                 }
                 incomingReady.SetResult();
             }
-            catch (OperationCanceledException) when (context.TunnelToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (context.TunnelCt.IsCancellationRequested)
             {
                 // Normal tunnel shutdown.
                 incomingReady.TrySetCanceled();
@@ -458,9 +458,9 @@ namespace ProxyMapService.Proxy.Handlers
         /// </summary>
         private static TlsClientType ResolveTlsClientType(SessionContext context)
         {
-            if (context.SslClientConfig.TlsClientType != TlsClientType.Auto)
+            if (context.SslClientOptions.TlsClientType != TlsClientType.Auto)
             {
-                return context.SslClientConfig.TlsClientType;
+                return context.SslClientOptions.TlsClientType;
             }
 
             var userAgent = context.ClientUserAgent;
@@ -510,22 +510,22 @@ namespace ProxyMapService.Proxy.Handlers
         /// SslClientOptions:TlsClientType, and returns the negotiated ALPN protocol.
         /// </summary>
         private static async Task<SslApplicationProtocol> AuthenticateOutgoingAsClientAsync(
-            Stream outgoingSslStream, SslClientAuthenticationOptions sslClientOptions, CancellationToken token)
+            Stream outgoingSslStream, SslClientAuthenticationOptions authenticationOptions, CancellationToken ct)
         {
             if (outgoingSslStream is BoringSsl.BoringSslStream boringSslStream)
             {
-                await boringSslStream.AuthenticateAsClientAsync(sslClientOptions, token);
+                await boringSslStream.AuthenticateAsClientAsync(authenticationOptions, ct);
                 return ToAlpn(boringSslStream.AlpnSelected);
             }
 
             if (outgoingSslStream is NssSsl.NssStream nssStream)
             {
-                await nssStream.AuthenticateAsClientAsync(sslClientOptions, token);
+                await nssStream.AuthenticateAsClientAsync(authenticationOptions, ct);
                 return ToAlpn(nssStream.AlpnSelected);
             }
 
             var sslStream = (SslStream)outgoingSslStream;
-            await sslStream.AuthenticateAsClientAsync(sslClientOptions, token);
+            await sslStream.AuthenticateAsClientAsync(authenticationOptions, ct);
             return sslStream.NegotiatedApplicationProtocol;
         }
 
@@ -560,7 +560,7 @@ namespace ProxyMapService.Proxy.Handlers
                         }
                     }
                     context.OutgoingNegotiatedAlpn = await AuthenticateOutgoingAsClientAsync(
-                        outgoingSslStream, sslClientOptions, context.TunnelToken);
+                        outgoingSslStream, sslClientOptions, context.TunnelCt);
                     context.Logger.LogClientTLSHandshakeSucceeded(context.Host, context.OutgoingNegotiatedAlpn);
                     context.OutgoingStream?.TransferHandlersTo(outgoingStream);
                     context.OutgoingHttp2 = (context.OutgoingNegotiatedAlpn == SslApplicationProtocol.Http2);
@@ -570,7 +570,7 @@ namespace ProxyMapService.Proxy.Handlers
                         // is written before outgoingReady is set, so the request tunnel's writes
                         // (which wait for it) follow the pending bytes in order.
                         context.PendingOutgoingBytes = null;
-                        await outgoingStream.WriteAsync(pending, context.TunnelToken);
+                        await outgoingStream.WriteAsync(pending, context.TunnelCt);
                     }
                 }
                 else
@@ -585,9 +585,9 @@ namespace ProxyMapService.Proxy.Handlers
                     context.DowngradeIncomingToHttp1 = downgrade;
                 }
                 outgoingReady.SetResult();
-                await incomingReady.Task.WaitAsync(context.TunnelToken);
+                await incomingReady.Task.WaitAsync(context.TunnelCt);
             }
-            catch (OperationCanceledException) when (context.TunnelToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (context.TunnelCt.IsCancellationRequested)
             {
                 // Normal tunnel shutdown.
                 outgoingReady.TrySetCanceled();

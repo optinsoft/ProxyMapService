@@ -1,15 +1,15 @@
 ﻿namespace ProxyMapService.Proxy.Configurations
 {
-    public class SslClientOptionsConfig
+    public class SslClientConfig
     {
         public string EnabledSslProtocols { get; set; } = "Tls12,Tls13";
         public bool CheckCertificateRevocation { get; set; } = true;
         public string ApplicationProtocols { get; set; } = "http/1.1";
         public List<TrustedCaConfig> TrustedCAs { get; set; } = [];
 
-        public SslClientOptionsConfig Clone()
+        public SslClientConfig Clone()
         {
-            return new SslClientOptionsConfig
+            return new SslClientConfig
             {
                 EnabledSslProtocols = EnabledSslProtocols,
                 CheckCertificateRevocation = CheckCertificateRevocation,
@@ -23,7 +23,7 @@
         /// Returns this config unchanged when no overrides are given, otherwise a patched
         /// clone where only the explicitly set override values differ from the original.
         /// </summary>
-        public SslClientOptionsConfig ApplyOverride(SslClientOptionsOverride? overrides)
+        public SslClientConfig ApplyOverride(SslClientConfigOverride? overrides)
         {
             if (overrides == null)
             {

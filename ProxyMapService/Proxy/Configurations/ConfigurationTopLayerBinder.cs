@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Configuration;
 using System.Security.Cryptography.X509Certificates;
 
 namespace ProxyMapService.Proxy.Configurations
@@ -23,10 +22,10 @@ namespace ProxyMapService.Proxy.Configurations
         /// configuration layer that defines them (no cross-layer merging of
         /// Path-based and store-based certificate settings).
         /// </summary>
-        public static SslServerOptionsConfig GetSslServerOptions(IConfiguration configuration)
+        public static SslServerConfig GetSslServerOptions(IConfiguration configuration)
         {
-            var options = configuration.GetSection("SslServerOptions").Get<SslServerOptionsConfig>()
-                ?? new SslServerOptionsConfig();
+            var options = configuration.GetSection("SslServerOptions").Get<SslServerConfig>()
+                ?? new SslServerConfig();
             options.ReplaceServerCertificate(BindSslCertificateTopLayer(configuration, "SslServerOptions:ServerCertificate"));
             options.ReplaceCACertificate(BindSslCertificateTopLayer(configuration, "SslServerOptions:CACertificate"));
             return options;
@@ -37,7 +36,7 @@ namespace ProxyMapService.Proxy.Configurations
         /// topmost configuration layer that defines that section.
         /// Returns a default (empty) config when the section is not defined anywhere.
         /// </summary>
-        public static SslCertificateConfig BindSslCertificateTopLayer(IConfiguration configuration, string sectionPath)
+        private static SslCertificateConfig BindSslCertificateTopLayer(IConfiguration configuration, string sectionPath)
         {
             var result = new SslCertificateConfig();
             var section = GetTopLayerSection(configuration, sectionPath);
@@ -69,6 +68,17 @@ namespace ProxyMapService.Proxy.Configurations
                 result.StoreName = section.GetValue<StoreName?>("StoreName") ?? StoreName.My;
             }
             return result;
+        }
+
+        public static DnsConfig GetDnsOptions(IConfiguration configuration)
+        {
+            var options = configuration.GetSection("DnsOptions").Get<DnsConfig>() ?? new DnsConfig();
+            var serversSection = GetTopLayerSection(configuration, "DnsOptions:Servers");
+            if (serversSection.Exists())
+            {
+                options.Servers = serversSection.Get<List<string>>() ?? [];
+            }
+            return options;
         }
 
         /// <summary>

@@ -29,7 +29,7 @@ namespace ProxyMapService.Proxy.Handlers
 
         public async Task<HandleStep> Run(SessionContext context)
         {
-            if (context.IncomingStream == null || context.Token.IsCancellationRequested)
+            if (context.IncomingStream == null || context.Ct.IsCancellationRequested)
             {
                 return HandleStep.Terminate;
             }
@@ -40,7 +40,7 @@ namespace ProxyMapService.Proxy.Handlers
                 isIncomingSSL = context.SslMode switch
                 {
                     SslMode.Yes => true,
-                    SslMode.Auto => await context.IncomingStream.IsTLS(context.Token),
+                    SslMode.Auto => await context.IncomingStream.IsTLS(context.Ct),
                     _ => false
                 };
             }
@@ -63,7 +63,7 @@ namespace ProxyMapService.Proxy.Handlers
                 var sslServerOptions = SslOptionsFactory.BuildSslServerOptions(context, serverCertificate);
                 try
                 {
-                    await incomingSslStream.AuthenticateAsServerAsync(sslServerOptions, context.Token);
+                    await incomingSslStream.AuthenticateAsServerAsync(sslServerOptions, context.Ct);
                 }
                 catch (AuthenticationException ex)
                 {
@@ -86,7 +86,7 @@ namespace ProxyMapService.Proxy.Handlers
 
             var incomingStream = incomingSslCountingStream ?? context.IncomingStream;
 
-            CancellationToken token = context.Token;
+            CancellationToken ct = context.Ct;
 
             var http = context.Http != null && context.Http.HTTPVerb != "CONNECT" ? context.Http : null;
             bool firstRequestPreParsed = http != null;
@@ -101,7 +101,7 @@ namespace ProxyMapService.Proxy.Handlers
                 return await RunHttp2(context, incomingStream, ReadOnlyMemory<byte>.Empty);
             }
 
-            while (!token.IsCancellationRequested)
+            while (!ct.IsCancellationRequested)
             {
                 using MemoryStream bodyStream = new();
 
@@ -229,7 +229,7 @@ namespace ProxyMapService.Proxy.Handlers
             var buffer = new byte[BufferSize];
             using var ms = new MemoryStream();
 
-            CancellationToken token = context.Token;
+            CancellationToken ct = context.Ct;
 
             int searchStart = 0;
             byte[] leftover = [];
@@ -280,7 +280,7 @@ namespace ProxyMapService.Proxy.Handlers
             int bytesRead;
             do
             {
-                bytesRead = await incomingStream.ReadAsync(buffer.AsMemory(0, BufferSize), token);
+                bytesRead = await incomingStream.ReadAsync(buffer.AsMemory(0, BufferSize), ct);
                 if (bytesRead > 0)
                 {
                     ms.Write(buffer, 0, bytesRead);
@@ -289,7 +289,7 @@ namespace ProxyMapService.Proxy.Handlers
                         return new RequestReadResult { Leftover = leftover };
                     }
                 }
-            } while (bytesRead > 0 && !token.IsCancellationRequested);
+            } while (bytesRead > 0 && !ct.IsCancellationRequested);
 
             return new RequestReadResult { EndOfStream = ms.Length == 0 };
         }
@@ -299,7 +299,7 @@ namespace ProxyMapService.Proxy.Handlers
         {
             var buffer = new byte[BufferSize];
 
-            CancellationToken token = context.Token;
+            CancellationToken ct = context.Ct;
 
             int bytesRead;
             do
@@ -308,7 +308,7 @@ namespace ProxyMapService.Proxy.Handlers
                 {
                     break;
                 }
-                bytesRead = await incomingStream.ReadAsync(buffer.AsMemory(0, BufferSize), token);
+                bytesRead = await incomingStream.ReadAsync(buffer.AsMemory(0, BufferSize), ct);
                 if (bytesRead > 0)
                 {
                     if (!bodyTracker.TryAppend(buffer.AsSpan(0, bytesRead), out var consumed))
@@ -320,7 +320,7 @@ namespace ProxyMapService.Proxy.Handlers
                         leftover = buffer.AsSpan(consumed, bytesRead - consumed).ToArray();
                     }
                 }
-            } while (bytesRead > 0 && !token.IsCancellationRequested);
+            } while (bytesRead > 0 && !ct.IsCancellationRequested);
 
             return leftover;
         }
@@ -328,7 +328,7 @@ namespace ProxyMapService.Proxy.Handlers
         private static async Task<(bool IsHttp2, byte[] NewLeftover)> DetectHttp2Async(SessionContext context, 
             Stream incomingStream, byte[] leftover)
         {
-            CancellationToken token = context.Token;
+            CancellationToken ct = context.Ct;
 
             while (leftover.Length < H2.Preface.Length)
             {
@@ -341,7 +341,7 @@ namespace ProxyMapService.Proxy.Handlers
                 }
 
                 byte[] buffer = new byte[H2.Preface.Length - leftover.Length];
-                int readBytes = await incomingStream.ReadAsync(buffer, token);
+                int readBytes = await incomingStream.ReadAsync(buffer, ct);
                 if (readBytes == 0)
                 {
                     throw new EndOfStreamException("Connection closed while detecting protocol.");
@@ -395,7 +395,7 @@ namespace ProxyMapService.Proxy.Handlers
                 stream => HandleHttp2Stream(context, stream), context.Logger);
             try
             {
-                await connection.RunAsync(initial, context.Token);
+                await connection.RunAsync(initial, context.Ct);
             }
             catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
             {
@@ -486,7 +486,7 @@ namespace ProxyMapService.Proxy.Handlers
                 long sent = 0;
                 while (true)
                 {
-                    int n = await fileStream.ReadAsync(buffer.AsMemory(), stream.Token);
+                    int n = await fileStream.ReadAsync(buffer.AsMemory(), stream.Ct);
                     if (n == 0)
                     {
                         // the file turned out shorter than declared: we close the stream (the client will see a content-length mismatch)

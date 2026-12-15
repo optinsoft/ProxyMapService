@@ -5,6 +5,7 @@ using ProxyMapService.Proxy.Cache;
 using ProxyMapService.Proxy.Configurations;
 using ProxyMapService.Proxy.Connections;
 using ProxyMapService.Proxy.Counters;
+using ProxyMapService.Proxy.DnsResolver;
 using ProxyMapService.Proxy.Headers;
 using ProxyMapService.Proxy.Http;
 using ProxyMapService.Proxy.Http2;
@@ -15,6 +16,7 @@ using ProxyMapService.Proxy.Tls;
 using System.Collections.Concurrent;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using HttpRequestHeader = ProxyMapService.Proxy.Headers.HttpRequestHeader;
 using HttpResponseHeader = ProxyMapService.Proxy.Headers.HttpResponseHeader;
@@ -29,10 +31,22 @@ namespace ProxyMapService.Proxy.Sessions
         private List<CacheRule> _requestCacheRules;
         private int _lastRequestNum = 0;
         private int _lastResponseNum = 0;
+        private IOutgoingConnection? _outgoingConnection;
 
         public System.Net.IPEndPoint InboundEndpoint { get; private set; }
         public TcpClient IncomingClient { get; private set; }
-        public IOutgoingConnection OutgoingConnection { get; private set; }
+        public IOutgoingConnection OutgoingConnection 
+        {
+            get
+            {
+                _outgoingConnection ??= new DirectTcpConnection(
+                        DnsResolver,
+                        DnsProvider,
+                        includeIpv6: DnsOptions.IncludeIpv6,
+                        ipv4First: DnsOptions.Ipv4First);
+                return _outgoingConnection;
+            }
+        }
         public ProxyMapping Mapping { get; private set; }
         public IRoutingLoopDetector RoutingLoopDetector { get; private set; }
         public SessionAPIConfig SessionAPI { get; set; }
@@ -61,8 +75,11 @@ namespace ProxyMapService.Proxy.Sessions
         /// merged with Listen.ResponseHeaders and optionally overridden by a HostRule).
         /// </summary>
         public HeadersRule ResponseHeadersRule { get; set; }
-        public SslClientOptionsConfig SslClientConfig { get; set; }
-        public SslServerOptionsConfig SslServerConfig { get; set; }
+        public SslClientConfig SslClientOptions { get; set; }
+        public SslServerConfig SslServerOptions { get; set; }
+        public DnsConfig DnsOptions { get; set; }
+        public SmartDnsResolver DnsResolver { get; }
+        public IDnsProvider DnsProvider { get; set; }
         public X509Certificate2? ServerCertificate { get; set; }
         public X509Certificate2? CACertificate { get; set; }
         public IProxyProvider ProxyProvider { get; private set; }
@@ -90,8 +107,8 @@ namespace ProxyMapService.Proxy.Sessions
         public string? LastRequestUserAgent { get; set; }
         public ProxyCounters ProxyCounters { get; private set; }
         public ILogger Logger { get; private set; }
-        public CancellationToken Token { get; private set; }
-        public CancellationToken TunnelToken { get; set; }
+        public CancellationToken Ct { get; private set; }
+        public CancellationToken TunnelCt { get; set; }
 
         public ReadHeaderStream IncomingHeaderStream { get; private set; }
         public ReadHeaderStream OutgoingHeaderStream { get; private set; }
@@ -289,19 +306,20 @@ namespace ProxyMapService.Proxy.Sessions
         public bool TargetHttp2 => OutgoingHttp2;
 
         public SessionContext(System.Net.IPEndPoint inboundEndpoint, TcpClient incomingClient,
-            System.Net.EndPoint? incomingEndPoint, ProxyMapping mapping,
+            System.Net.EndPoint? incomingEndPoint,  ProxyMapping mapping, 
             IRoutingLoopDetector loopDetector, SessionAPIConfig sessionAPI,
             X509Certificate2? serverCertificate, X509Certificate2? caCertificate,
             IProxyProvider proxyProvider, IProxyAuthenticator proxyAuthenticator,
             ISessionManager sessionManager, List<HostRule> hostRules,
-            List<CacheRule> cacheRules, CacheManager cacheManager, HttpConfig httpConfig,
-            SslClientOptionsConfig sslClientConfig, SslServerOptionsConfig sslServerConfig,
-            ProxyCounters proxyCounters, ILogger logger, CancellationToken token)
+            List<CacheRule> cacheRules, CacheManager cacheManager, HttpConfig httpOptions,
+            SslClientConfig sslClientOptions, SslServerConfig sslServerOptions,
+            DnsConfig dnsOptions, SmartDnsResolver dnsResolver, IDnsProvider dnsProvider,
+            ProxyCounters proxyCounters, ILogger logger, 
+            CancellationToken ct)
         {
             InboundEndpoint = inboundEndpoint;
             IncomingClient = incomingClient;
             IncomingEndPoint = incomingEndPoint;
-            OutgoingConnection = new DirectTcpConnection();
             OutgoingEndPoint = null;
             Mapping = mapping;
             RoutingLoopDetector = loopDetector;
@@ -320,12 +338,12 @@ namespace ProxyMapService.Proxy.Sessions
             IgnoreCertificateErrors = mapping.Listen.IgnoreCertificateErrors;
             SslMode = mapping.Listen.SslMode;
             UpstreamSslMode = mapping.Listen.UpstreamSslMode;
-            H1ToH2TranslationEnabled = mapping.Listen.EnableTranslateH1ToH2 ?? httpConfig.EnableTranslateH1ToH2;
-            DowngradeToHttp1ForCacheEnabled = !(mapping.Listen.DisableDowngradeToHttp1ForCache ?? httpConfig.DisableDowngradeToHttp1ForCache);
-            DowngradeToHttp1ForOverwrittenHostEnabled = mapping.Listen.EnableDowngradeToHttp1ForOverwrittenHost ?? httpConfig.EnableDowngradeToHttp1ForOverwrittenHost;
+            H1ToH2TranslationEnabled = mapping.Listen.EnableTranslateH1ToH2 ?? httpOptions.EnableTranslateH1ToH2;
+            DowngradeToHttp1ForCacheEnabled = !(mapping.Listen.DisableDowngradeToHttp1ForCache ?? httpOptions.DisableDowngradeToHttp1ForCache);
+            DowngradeToHttp1ForOverwrittenHostEnabled = mapping.Listen.EnableDowngradeToHttp1ForOverwrittenHost ?? httpOptions.EnableDowngradeToHttp1ForOverwrittenHost;
             IgnoreHostRules = mapping.Listen.IgnoreHostRules;
-            RequestHeadersRule = HeadersRule.Merge(httpConfig.RequestHeaders, mapping.Listen.RequestHeaders);
-            ResponseHeadersRule = HeadersRule.Merge(httpConfig.ResponseHeaders, mapping.Listen.ResponseHeaders);
+            RequestHeadersRule = HeadersRule.Merge(httpOptions.RequestHeaders, mapping.Listen.RequestHeaders);
+            ResponseHeadersRule = HeadersRule.Merge(httpOptions.ResponseHeaders, mapping.Listen.ResponseHeaders);
             ProxyServer = mapping.ProxyServer;
             WireGuardTunnel = mapping.WireGuardTunnel;
             RootDir = mapping.RootDir;
@@ -337,12 +355,15 @@ namespace ProxyMapService.Proxy.Sessions
             HostRules = hostRules;
             CacheRules = cacheRules;
             CacheManager = cacheManager;
-            ConnectUserAgent = httpConfig.UserAgent;
-            SslClientConfig = sslClientConfig;
-            SslServerConfig = sslServerConfig;
+            ConnectUserAgent = httpOptions.UserAgent;
+            SslClientOptions = sslClientOptions;
+            SslServerOptions = sslServerOptions;
+            DnsOptions = dnsOptions;
+            DnsResolver = dnsResolver;
+            DnsProvider = dnsProvider;
             ProxyCounters = proxyCounters;
             Logger = logger;
-            Token = token;
+            Ct = ct;
             IncomingHeaderStream = new ReadHeaderStream();
             OutgoingHeaderStream = new ReadHeaderStream();
             _host = new HostAddress("", 0);
@@ -402,6 +423,17 @@ namespace ProxyMapService.Proxy.Sessions
             }
         }
 
+        public void DisposeOutgoingConnection()
+        {
+            if (_outgoingConnection != null)
+            {
+                using (_outgoingConnection)
+                {
+                }
+                _outgoingConnection = null;
+            }
+        }
+
         public void DisposeResponseCacheFileStream()
         {
             if (ResponseCacheFileStream != null)
@@ -447,7 +479,7 @@ namespace ProxyMapService.Proxy.Sessions
             {
                 DisposeIncomingClientStream();
                 DisposeOutgoingClientStream();
-                OutgoingConnection.Dispose();
+                DisposeOutgoingConnection();
                 IncomingHeaderStream.Dispose();
                 OutgoingHeaderStream.Dispose();
                 DisposeResponseCacheFileStream();

@@ -60,7 +60,7 @@ namespace ProxyMapService.Proxy.Tunnels
             }
         }
 
-        protected override async Task ProcessAsync(ReadOnlyMemory<byte> data, CancellationToken token)
+        protected override async Task ProcessAsync(ReadOnlyMemory<byte> data, CancellationToken ct)
         {
             while (data.Length > 0)
             {
@@ -79,11 +79,11 @@ namespace ProxyMapService.Proxy.Tunnels
                 }
                 if (_parser.ReadingHeaders)
                 {
-                    data = await ProcessReadHeaderAsync(data, token);
+                    data = await ProcessReadHeaderAsync(data, ct);
                 }
                 else
                 {
-                    data = await ProcessReadBodyAsync(data, _context.ResponseBodyTracker, token);
+                    data = await ProcessReadBodyAsync(data, _context.ResponseBodyTracker, ct);
                 }
                 if (_context.ResponseBodyTracker?.Completed == true)
                 {
@@ -93,7 +93,7 @@ namespace ProxyMapService.Proxy.Tunnels
             }
         }
 
-        protected async Task<ReadOnlyMemory<byte>> ProcessReadHeaderAsync(ReadOnlyMemory<byte> data, CancellationToken token)
+        protected async Task<ReadOnlyMemory<byte>> ProcessReadHeaderAsync(ReadOnlyMemory<byte> data, CancellationToken ct)
         {
             if (_readCounter.IsLogReading)
             {
@@ -111,7 +111,7 @@ namespace ProxyMapService.Proxy.Tunnels
             var headerAndTail = _parser.GetHeaderLinesAndTail();
             if (headerAndTail == null)
             {
-                await SendRawAsync(_parser.BufferedBytes, token);
+                await SendRawAsync(_parser.BufferedBytes, ct);
                 return data[data.Length..];
             }
 
@@ -136,7 +136,7 @@ namespace ProxyMapService.Proxy.Tunnels
 
             if (responseHeader.BadResponse)
             {
-                await SendRawAsync(_parser.BufferedBytes, token);
+                await SendRawAsync(_parser.BufferedBytes, ct);
                 return data[data.Length..];
             }
 
@@ -144,7 +144,7 @@ namespace ProxyMapService.Proxy.Tunnels
 
             CreateResponseCacheFileStream(_context, requestHeader);
 
-            await SendHeaderAsync(headerAndTail.HeaderLines, tracker, token);
+            await SendHeaderAsync(headerAndTail.HeaderLines, tracker, ct);
 
             if (headerAndTail.TailBytes == null)
             {
@@ -166,7 +166,7 @@ namespace ProxyMapService.Proxy.Tunnels
                         await _context.ResponseCacheFileStream.WriteAsync(body, CancellationToken.None);
                         await HandleEndOfResponseCacheFileStream(_context);
                     }
-                    await SendBodyAsync(body, tracker, token);
+                    await SendBodyAsync(body, tracker, ct);
                 }
                 return headerAndTail.TailBytes.AsMemory()[consumed..];
             }
@@ -174,7 +174,7 @@ namespace ProxyMapService.Proxy.Tunnels
             return headerAndTail.TailBytes;
         }
 
-        protected async Task<ReadOnlyMemory<byte>> ProcessReadBodyAsync(ReadOnlyMemory<byte> data, IHttpBodyTracker? tracker, CancellationToken token)
+        protected async Task<ReadOnlyMemory<byte>> ProcessReadBodyAsync(ReadOnlyMemory<byte> data, IHttpBodyTracker? tracker, CancellationToken ct)
         {
             if (tracker?.Completed == true)
             {
@@ -209,7 +209,7 @@ namespace ProxyMapService.Proxy.Tunnels
                             _context.DisposeResponseCacheFileStream();
                         }
                     }
-                    await SendBodyAsync(body, tracker, token);
+                    await SendBodyAsync(body, tracker, ct);
                 }
                 return data[consumed..];
             }
@@ -230,11 +230,11 @@ namespace ProxyMapService.Proxy.Tunnels
                 }
             }
 
-            await SendRawAsync(data, token);
+            await SendRawAsync(data, ct);
             return data[data.Length..];
         }
 
-        protected override async Task SendHeaderAsync(string[] lines, IHttpBodyTracker tracker, CancellationToken token)
+        protected override async Task SendHeaderAsync(string[] lines, IHttpBodyTracker tracker, CancellationToken ct)
         {
             if (!_context.ResponseHeadersRule.IsEmpty && lines.Length > 0)
             {
@@ -251,7 +251,7 @@ namespace ProxyMapService.Proxy.Tunnels
                 await HandleEndOfResponseCacheFileStream(_context);
             }
 
-            await SendRawAsync(headerBytes.AsMemory(0, headerBytes.Length), token);
+            await SendRawAsync(headerBytes.AsMemory(0, headerBytes.Length), ct);
         }
     }
 }

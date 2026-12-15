@@ -22,7 +22,10 @@ namespace ProxyMapService.Proxy.Handlers
 
             try
             {
-                hostEndPoint = await context.Host.GetIPEndPoint();
+                hostEndPoint = await context.OutgoingConnection.ResolveEndPointAsync(
+                    context.Host.Hostname,
+                    context.Host.Port,
+                    context.Ct);
             }
             catch (Exception ex)
             {
@@ -56,7 +59,7 @@ namespace ProxyMapService.Proxy.Handlers
                 var socks4ConnectBytes = Socks4Header.GetConnectRequestBytes(hostEndPoint, userId);
                 await Socks4Proto.SendSocks4Request(context, socks4ConnectBytes);
 
-                var responseHeaderBytes = await context.OutgoingHeaderStream.ReadHeaderBytes(context.OutgoingStream, context.Token);
+                var responseHeaderBytes = await context.OutgoingHeaderStream.ReadHeaderBytes(context.OutgoingStream, context.Ct);
 
                 var responseSocks4 = responseHeaderBytes != null ? new Socks4Header(responseHeaderBytes): null;
 
@@ -77,7 +80,7 @@ namespace ProxyMapService.Proxy.Handlers
                     {
                         if (context.IncomingStream != null)
                         {
-                            await context.IncomingStream.WriteAsync(responseHeaderBytes, context.Token);
+                            await context.IncomingStream.WriteAsync(responseHeaderBytes, context.Ct);
                         }
                         return HandleStep.Tunnel;
                     }

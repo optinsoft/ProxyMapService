@@ -65,7 +65,10 @@ namespace ProxyMapService.Proxy.Handlers
                 {
                     try
                     {
-                        hostEndPoint = await context.Host.GetIPEndPoint();
+                        hostEndPoint = await context.OutgoingConnection.ResolveEndPointAsync(
+                            context.Host.Hostname,
+                            context.Host.Port,
+                            context.Ct);
                     }
                     catch (Exception ex)
                     {
@@ -101,7 +104,7 @@ namespace ProxyMapService.Proxy.Handlers
                         {
                             if (context.IncomingStream != null)
                             {
-                                await context.IncomingStream.WriteAsync(socks5Reply, context.Token);
+                                await context.IncomingStream.WriteAsync(socks5Reply, context.Ct);
                             }
                             return HandleStep.Tunnel;
                         }

@@ -171,15 +171,15 @@ namespace ProxyMapService.Tests
         }
 
         public Task StartAsync(
-            CancellationToken cancellationToken = default)
+            CancellationToken ct = default)
         {
-            return _host.StartAsync(cancellationToken);
+            return _host.StartAsync(ct);
         }
 
         public Task StopAsync(
-            CancellationToken cancellationToken = default)
+            CancellationToken ct = default)
         {
-            return _host.StopAsync(cancellationToken);
+            return _host.StopAsync(ct);
         }
 
         public ValueTask DisposeAsync()
@@ -227,7 +227,7 @@ namespace ProxyMapService.Tests
             }
         }
 
-        private static async Task EchoAsync(WebSocket webSocket, CancellationToken cancellationToken)
+        private static async Task EchoAsync(WebSocket webSocket, CancellationToken ct)
         {
             var buffer = new byte[4096];
 
@@ -241,7 +241,7 @@ namespace ProxyMapService.Tests
                 do
                 {
                     result = await webSocket.ReceiveAsync(
-                        buffer.AsMemory(), cancellationToken);
+                        buffer.AsMemory(), ct);
 
                     if (result.MessageType == WebSocketMessageType.Close)
                     {
@@ -261,11 +261,11 @@ namespace ProxyMapService.Tests
                     message.ToArray(),
                     result.MessageType,
                     true,
-                    cancellationToken);
+                    ct);
             }
         }
 
-        private static async Task PushAsync(WebSocket webSocket, CancellationToken cancellationToken)
+        private static async Task PushAsync(WebSocket webSocket, CancellationToken ct)
         {
             for (var i = 1; i <= 3; i++)
             {
@@ -273,36 +273,36 @@ namespace ProxyMapService.Tests
                     Encoding.UTF8.GetBytes($"Push {i}"),
                     WebSocketMessageType.Text,
                     true,
-                    cancellationToken);
+                    ct);
             }
 
             await webSocket.CloseAsync(
                 WebSocketCloseStatus.NormalClosure,
                 "Push complete",
-                cancellationToken);
+                ct);
         }
 
-        private static Task CloseFromServerAsync(WebSocket webSocket, CancellationToken cancellationToken)
+        private static Task CloseFromServerAsync(WebSocket webSocket, CancellationToken ct)
         {
             return webSocket.CloseAsync(
                 (WebSocketCloseStatus)4001,
                 "Closed by server",
-                cancellationToken);
+                ct);
         }
 
         private static async Task SendHeaderAsync(
-            WebSocket webSocket, string headerValue, CancellationToken cancellationToken)
+            WebSocket webSocket, string headerValue, CancellationToken ct)
         {
             await webSocket.SendAsync(
                 Encoding.UTF8.GetBytes(headerValue),
                 WebSocketMessageType.Text,
                 true,
-                cancellationToken);
+                ct);
 
             await webSocket.CloseAsync(
                 WebSocketCloseStatus.NormalClosure,
                 "Header sent",
-                cancellationToken);
+                ct);
         }
 
         private static X509Certificate2 CreateCertificate(string hostname)

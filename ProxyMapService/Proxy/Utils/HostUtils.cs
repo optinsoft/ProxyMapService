@@ -1,4 +1,5 @@
 ﻿using ProxyMapService.Proxy.Configurations;
+using ProxyMapService.Proxy.DnsResolver;
 using ProxyMapService.Proxy.Network;
 using ProxyMapService.Proxy.Sessions;
 
@@ -74,19 +75,19 @@ namespace ProxyMapService.Proxy.Utils
                 }
                 if (hostRule.SslClientOptions != null)
                 {
-                    context.SslClientConfig = context.SslClientConfig.ApplyOverride(hostRule.SslClientOptions);
+                    context.SslClientOptions = context.SslClientOptions.ApplyOverride(hostRule.SslClientOptions);
                 }
                 if (hostRule.SslServerOptions != null)
                 {
-                    context.SslServerConfig = context.SslServerConfig.ApplyOverride(hostRule.SslServerOptions);
+                    context.SslServerOptions = context.SslServerOptions.ApplyOverride(hostRule.SslServerOptions);
                     try
                     {
-                        var overriddenServerCertificate = context.SslServerConfig.ServerCertificate.Certificate;
+                        var overriddenServerCertificate = context.SslServerOptions.ServerCertificate.Certificate;
                         if (overriddenServerCertificate != null)
                         {
                             context.ServerCertificate = overriddenServerCertificate;
                         }
-                        var overriddenCaCertificate = context.SslServerConfig.CACertificate.Certificate;
+                        var overriddenCaCertificate = context.SslServerOptions.CACertificate.Certificate;
                         if (overriddenCaCertificate != null)
                         {
                             context.CACertificate = overriddenCaCertificate;
@@ -100,6 +101,13 @@ namespace ProxyMapService.Proxy.Utils
                 if (hostRule.WireGuardTunnel != null)
                 {
                     context.WireGuardTunnel = hostRule.WireGuardTunnel;
+                }
+                if (hostRule.DnsOptions != null)
+                {
+                    context.DnsOptions = context.DnsOptions.ApplyOverride(hostRule.DnsOptions);
+                    context.DnsProvider = context.DnsOptions.Mode == DnsMode.Custom
+                        ? new RawUdpDnsProvider(DirectUdpDnsTransport.Instance, context.DnsOptions.ParsedServers)
+                        : new SystemDnsProvider(TimeSpan.FromSeconds(context.DnsOptions.MinCacheTtlSeconds));
                 }
                 if (hostRule.RootDir != null)
                 {

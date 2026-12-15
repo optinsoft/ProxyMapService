@@ -56,7 +56,7 @@ namespace ProxyMapService.Proxy.Tunnels
         {
             var buffer = new byte[BufferSize];
 
-            var token = _context.TunnelToken;
+            var token = _context.TunnelCt;
 
             try
             {
@@ -89,7 +89,7 @@ namespace ProxyMapService.Proxy.Tunnels
                     }
                 } while (bytesRead > 0 && !token.IsCancellationRequested);
             }
-            catch (OperationCanceledException) when (_context.TunnelToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (_context.TunnelCt.IsCancellationRequested)
             {
                 // Normal tunnel shutdown.
             }
@@ -113,7 +113,7 @@ namespace ProxyMapService.Proxy.Tunnels
             }
         }
 
-        protected abstract Task ProcessAsync(ReadOnlyMemory<byte> data, CancellationToken token);
+        protected abstract Task ProcessAsync(ReadOnlyMemory<byte> data, CancellationToken ct);
 
         #region High-Performance Logging
 
@@ -181,19 +181,19 @@ namespace ProxyMapService.Proxy.Tunnels
             context.Logger.LogResponseFromCache(cacheFileStream.Name);
         }
 
-        protected virtual async Task SendHeaderAsync(string[] lines, IHttpBodyTracker tracker, CancellationToken token)
+        protected virtual async Task SendHeaderAsync(string[] lines, IHttpBodyTracker tracker, CancellationToken ct)
         {
             string header = string.Join("\r\n", lines);
             byte[] headerBytes = Encoding.ASCII.GetBytes(header);
-            await SendRawAsync(headerBytes.AsMemory(0, headerBytes.Length), token);
+            await SendRawAsync(headerBytes.AsMemory(0, headerBytes.Length), ct);
         }
 
-        protected virtual async Task SendBodyAsync(ReadOnlyMemory<byte> bytes, IHttpBodyTracker tracker, CancellationToken token)
+        protected virtual async Task SendBodyAsync(ReadOnlyMemory<byte> bytes, IHttpBodyTracker tracker, CancellationToken ct)
         {
-            await SendRawAsync(bytes, token);
+            await SendRawAsync(bytes, ct);
         }
 
-        protected virtual async Task SendRawAsync(ReadOnlyMemory<byte> bytes, CancellationToken token)
+        protected virtual async Task SendRawAsync(ReadOnlyMemory<byte> bytes, CancellationToken ct)
         {
             if (_sendCounter.IsLogSending)
             {
@@ -202,8 +202,8 @@ namespace ProxyMapService.Proxy.Tunnels
                     _selfState.TunnelId,
                     StreamDirectionName.GetName(_sendCounter.Direction));
             }
-            await _destinationReady.Task.WaitAsync(token);
-            await _destination.WriteAsync(bytes, token);
+            await _destinationReady.Task.WaitAsync(ct);
+            await _destination.WriteAsync(bytes, ct);
         }
     }
 }

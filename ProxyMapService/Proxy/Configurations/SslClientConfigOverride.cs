@@ -7,7 +7,7 @@ namespace ProxyMapService.Proxy.Configurations
     /// inherited from the global configuration; the rest are left unchanged.
     /// Precedence: global SslClientOptions &lt; Listen.SslClientOptions &lt; HostRule.SslClientOptions.
     /// </summary>
-    public class SslClientOptionsOverride
+    public class SslClientConfigOverride
     {
         public string? EnabledSslProtocols { get; set; }
         public bool? CheckCertificateRevocation { get; set; }

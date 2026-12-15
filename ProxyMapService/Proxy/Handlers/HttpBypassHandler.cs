@@ -19,7 +19,10 @@ namespace ProxyMapService.Proxy.Handlers
 
             try
             {
-                context.OutgoingEndPoint = await context.Host.GetIPEndPoint();
+                context.OutgoingEndPoint = await context.OutgoingConnection.ResolveEndPointAsync(
+                    context.Host.Hostname,
+                    context.Host.Port,
+                    context.Ct);
             }
             catch (SocketException ex)
             {
@@ -55,7 +58,7 @@ namespace ProxyMapService.Proxy.Handlers
 
             try
             {
-                await context.OutgoingConnection.ConnectAsync(context.OutgoingEndPoint, context.Token);
+                await context.OutgoingConnection.ConnectAsync(context.OutgoingEndPoint, context.Ct);
             }
             catch (SocketException ex)
             {

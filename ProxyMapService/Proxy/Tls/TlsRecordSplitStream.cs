@@ -56,11 +56,11 @@ namespace ProxyMapService.Proxy.Tls
             remove { var ts = TunnelInner; if (ts != null) ts.DisconnectHandler -= value; }
         }
 
-        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
         {
             if (_firstRecordDone)
             {
-                await _inner.WriteAsync(buffer, cancellationToken);
+                await _inner.WriteAsync(buffer, ct);
                 return;
             }
 
@@ -69,8 +69,8 @@ namespace ProxyMapService.Proxy.Tls
                 if (_buffered + buffer.Length > MaxBuffered)
                 {
                     // can't buffer: pass through everything accumulated so far plus the new data
-                    await FlushBufferedAsync(cancellationToken);
-                    await _inner.WriteAsync(buffer, cancellationToken);
+                    await FlushBufferedAsync(ct);
+                    await _inner.WriteAsync(buffer, ct);
                     return;
                 }
                 buffer.Span.CopyTo(_buffer.AsSpan(_buffered));
@@ -87,7 +87,7 @@ namespace ProxyMapService.Proxy.Tls
             // (0x16 = handshake). Otherwise just pass the data through untouched.
             if (contentType > 0x17)
             {
-                await FlushBufferedAsync(cancellationToken);
+                await FlushBufferedAsync(ct);
                 return;
             }
 
@@ -98,7 +98,7 @@ namespace ProxyMapService.Proxy.Tls
                 if (recordLen > MaxBuffered)
                 {
                     // Cannot possibly be a sane first record — pass everything through.
-                    await FlushBufferedAsync(cancellationToken);
+                    await FlushBufferedAsync(ct);
                     return;
                 }
                 return; // wait for the rest of the first record
@@ -129,37 +129,37 @@ namespace ProxyMapService.Proxy.Tls
                     // Each resulting TLS record is written separately
                     foreach (var segment in segments)
                     {
-                        await _inner.WriteAsync(segment, cancellationToken);
+                        await _inner.WriteAsync(segment, ct);
                     }
                 }
                 else
                 {
-                    await _inner.WriteAsync(_buffer.AsMemory(0, recordLen), cancellationToken);
+                    await _inner.WriteAsync(_buffer.AsMemory(0, recordLen), ct);
                 }
             }
             else
             {
-                await _inner.WriteAsync(_buffer.AsMemory(0, recordLen), cancellationToken);
+                await _inner.WriteAsync(_buffer.AsMemory(0, recordLen), ct);
             }
 
             if (_buffered > recordLen)
             {
-                await _inner.WriteAsync(_buffer.AsMemory(recordLen, _buffered - recordLen), cancellationToken);
+                await _inner.WriteAsync(_buffer.AsMemory(recordLen, _buffered - recordLen), ct);
             }
         }
 
-        private async ValueTask FlushBufferedAsync(CancellationToken cancellationToken)
+        private async ValueTask FlushBufferedAsync(CancellationToken ct)
         {
             _firstRecordDone = true;
             if (_buffered > 0)
             {
-                await _inner.WriteAsync(_buffer.AsMemory(0, _buffered), cancellationToken);
+                await _inner.WriteAsync(_buffer.AsMemory(0, _buffered), ct);
                 _buffered = 0;
             }
         }
 
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-            _inner.ReadAsync(buffer, cancellationToken);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) =>
+            _inner.ReadAsync(buffer, ct);
 
         public override void Write(byte[] buffer, int offset, int count) =>
             WriteAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();

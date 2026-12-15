@@ -32,14 +32,14 @@ namespace ProxyMapService.Tests
         public Task<byte[]> FirstHelloAsync(TimeSpan timeout) =>
             _firstHello.Task.WaitAsync(timeout);
 
-        private async Task AcceptLoopAsync(CancellationToken token)
+        private async Task AcceptLoopAsync(CancellationToken ct)
         {
-            while (!token.IsCancellationRequested)
+            while (!ct.IsCancellationRequested)
             {
                 TcpClient client;
                 try
                 {
-                    client = await _listener.AcceptTcpClientAsync(token);
+                    client = await _listener.AcceptTcpClientAsync(ct);
                 }
                 catch (Exception ex) when (
                     ex is OperationCanceledException or SocketException or ObjectDisposedException)
@@ -47,11 +47,11 @@ namespace ProxyMapService.Tests
                     break;
                 }
 
-                _ = Task.Run(() => HandleClientAsync(client, token), token);
+                _ = Task.Run(() => HandleClientAsync(client, ct), ct);
             }
         }
 
-        private async Task HandleClientAsync(TcpClient client, CancellationToken token)
+        private async Task HandleClientAsync(TcpClient client, CancellationToken ct)
         {
             using var tcp = client;
             await using var stream = tcp.GetStream();
@@ -64,12 +64,12 @@ namespace ProxyMapService.Tests
             while (true)
             {
                 var header = new byte[5];
-                if (!await ReadExactlyAsync(stream, header, token)) return;
+                if (!await ReadExactlyAsync(stream, header, ct)) return;
                 if (header[0] != 0x16) return;                          // not a handshake record
 
                 int recordLen = (header[3] << 8) | header[4];
                 var body = new byte[recordLen];
-                if (!await ReadExactlyAsync(stream, body, token)) return;
+                if (!await ReadExactlyAsync(stream, body, ct)) return;
 
                 if (handshake == null)
                 {
@@ -98,12 +98,12 @@ namespace ProxyMapService.Tests
         }
 
         private static async Task<bool> ReadExactlyAsync(
-            NetworkStream stream, byte[] buffer, CancellationToken token)
+            NetworkStream stream, byte[] buffer, CancellationToken ct)
         {
             int read = 0;
             while (read < buffer.Length)
             {
-                int n = await stream.ReadAsync(buffer.AsMemory(read), token);
+                int n = await stream.ReadAsync(buffer.AsMemory(read), ct);
                 if (n == 0) return false;
                 read += n;
             }

@@ -16,7 +16,7 @@ namespace ProxyMapService.Proxy.Handlers
 
         public async Task<HandleStep> Run(SessionContext context)
         {
-            if (context.IncomingStream != null && !context.Token.IsCancellationRequested)
+            if (context.IncomingStream != null && !context.Ct.IsCancellationRequested)
             {
                 await ProcessWsSession(context, context.IncomingStream);
             }
@@ -39,7 +39,7 @@ namespace ProxyMapService.Proxy.Handlers
                 ? context.SessionId 
                 : $":{context.InboundEndpoint.Port}"; // : Guid.NewGuid().ToString();
 
-            CancellationToken token = context.Token;
+            CancellationToken ct = context.Ct;
 
             try
             {
@@ -48,23 +48,23 @@ namespace ProxyMapService.Proxy.Handlers
                     (WebSocketMessageType type, string? text) msg;
                     try
                     {
-                        msg = await ReceiveMessageAsync(webSocket, token);
+                        msg = await ReceiveMessageAsync(webSocket, ct);
                     }
                     catch (InvalidDataException)
                     {
-                        await webSocket.CloseAsync(WebSocketCloseStatus.MessageTooBig, "Message too large", token);
+                        await webSocket.CloseAsync(WebSocketCloseStatus.MessageTooBig, "Message too large", ct);
                         break;
                     }
 
                     if (msg.type == WebSocketMessageType.Close)
                     {
-                        await webSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Goodbye", token);
+                        await webSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Goodbye", ct);
                         break;
                     }
 
                     if (msg.text == null) 
                     {
-                        await webSocket.CloseAsync(WebSocketCloseStatus.InvalidMessageType, "Text only", token);
+                        await webSocket.CloseAsync(WebSocketCloseStatus.InvalidMessageType, "Text only", ct);
                         break;
                     }
 
@@ -77,7 +77,7 @@ namespace ProxyMapService.Proxy.Handlers
                             !root.TryGetProperty("action", out var actionEl) ||
                             actionEl.ValueKind != JsonValueKind.String)
                         {
-                            await SendJsonAsync(conn, new { error = "missing_action" }, token);
+                            await SendJsonAsync(conn, new { error = "missing_action" }, ct);
                             continue;
                         }
 
@@ -89,48 +89,48 @@ namespace ProxyMapService.Proxy.Handlers
                                 var newSubId = context.SessionManager.AddUrlSubscription(conn, sessionId, pattern);
                                 if (newSubId == null)
                                 {
-                                    await SendJsonAsync(conn, new { error = "too_many_subscriptions" }, token);
+                                    await SendJsonAsync(conn, new { error = "too_many_subscriptions" }, ct);
                                 }
                                 else
                                 {
-                                    await SendJsonAsync(conn, new { status = "subscribed", session_id = sessionId, sub_id = newSubId }, token);
+                                    await SendJsonAsync(conn, new { status = "subscribed", session_id = sessionId, sub_id = newSubId }, ct);
                                 }
                                 break;
                             case "unsubscribe":
                                 if(!root.TryGetProperty("sub_id", out var s) || s.ValueKind != JsonValueKind.String)
                                 {
-                                    await SendJsonAsync(conn, new { error = "missing_sub_id" }, token);
+                                    await SendJsonAsync(conn, new { error = "missing_sub_id" }, ct);
                                     break;
                                 }
                                 string subId = s.GetString()!;
                                 if (context.SessionManager.RemoveUrlSubscription(conn, subId)) 
                                 {
-                                    await SendJsonAsync(conn, new { status = "unsubscribed", sub_id = subId }, token);
+                                    await SendJsonAsync(conn, new { status = "unsubscribed", sub_id = subId }, ct);
                                 }
                                 else
                                 {
-                                    await SendJsonAsync(conn, new { error = "unknown_sub_id", sub_id = subId }, token);
+                                    await SendJsonAsync(conn, new { error = "unknown_sub_id", sub_id = subId }, ct);
                                 }
                                 break;
                             default:
-                                await SendJsonAsync(conn, new { error = "unknown_action" }, token);
+                                await SendJsonAsync(conn, new { error = "unknown_action" }, ct);
                                 break;
                         }
                     }
                     catch(JsonException)
                     {
-                        await SendJsonAsync(conn, new { error = "invalid_json" }, token);
+                        await SendJsonAsync(conn, new { error = "invalid_json" }, ct);
                     }
                     catch (ArgumentException) // RegexParseException inherits from ArgumentException
                     {
-                        await SendJsonAsync(conn, new { error = "invalid_pattern" }, token);
+                        await SendJsonAsync(conn, new { error = "invalid_pattern" }, ct);
                     }
                     catch (OperationCanceledException) { 
                         throw; // don't send error to the cancelled socket
                     }
                     catch (Exception)
                     {
-                        await SendJsonAsync(conn, new { error = "internal_error" }, token);
+                        await SendJsonAsync(conn, new { error = "internal_error" }, ct);
                     }
                 }
             }
@@ -138,7 +138,7 @@ namespace ProxyMapService.Proxy.Handlers
             {
                 context.Logger.LogWebSocketClosedPrematurely(sessionId);
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 context.Logger.LogWebSocketCancelled(sessionId);
             }
@@ -155,14 +155,14 @@ namespace ProxyMapService.Proxy.Handlers
 
         private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
 
-        private static Task SendJsonAsync(WsConnection wsConnection, object payload, CancellationToken token)
+        private static Task SendJsonAsync(WsConnection wsConnection, object payload, CancellationToken ct)
         {
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(payload, JsonOpts);
-            return wsConnection.SendTextAsync(bytes, token);
+            return wsConnection.SendTextAsync(bytes, ct);
         }
 
         private static async Task<(WebSocketMessageType Type, string? Text)> ReceiveMessageAsync(
-            WebSocket ws, CancellationToken token)
+            WebSocket ws, CancellationToken ct)
         {
             byte[] buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
             try
@@ -171,7 +171,7 @@ namespace ProxyMapService.Proxy.Handlers
                 ValueWebSocketReceiveResult r;
                 do
                 {
-                    r = await ws.ReceiveAsync(buffer.AsMemory(), token);
+                    r = await ws.ReceiveAsync(buffer.AsMemory(), ct);
                     if (r.MessageType == WebSocketMessageType.Close)
                         return (WebSocketMessageType.Close, null);
 

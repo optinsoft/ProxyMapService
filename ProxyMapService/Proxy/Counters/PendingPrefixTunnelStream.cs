@@ -28,7 +28,7 @@
 
         public void TransferHandlersTo(ITunnelStream target) => _inner.TransferHandlersTo(target);
 
-        public async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        public async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
         {
             if (!_pending.IsEmpty)
             {
@@ -37,10 +37,10 @@
                 _pending = _pending[count..];
                 return count;
             }
-            return await _inner.ReadAsync(buffer, cancellationToken);
+            return await _inner.ReadAsync(buffer, ct);
         }
 
-        public ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
-            => _inner.WriteAsync(buffer, cancellationToken);
+        public ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
+            => _inner.WriteAsync(buffer, ct);
     }
 }

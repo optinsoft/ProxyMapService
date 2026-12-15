@@ -89,18 +89,18 @@ namespace ProxyMapService.Tests
             var proxyPort = configuration.GetValue<int>("Proxy:Port", 5001);
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            var token = cts.Token;
+            var ct = cts.Token;
 
             using var tcp = new TcpClient { NoDelay = true };
-            await tcp.ConnectAsync(proxyHost, proxyPort, token);
+            await tcp.ConnectAsync(proxyHost, proxyPort, ct);
             var network = tcp.GetStream();
 
             // 1. CONNECT
             var connect = Encoding.ASCII.GetBytes(
                 $"CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n\r\n");
-            await network.WriteAsync(connect, token);
+            await network.WriteAsync(connect, ct);
 
-            var connectResponse = await ReadHeadersAsync(network, token);
+            var connectResponse = await ReadHeadersAsync(network, ct);
             Assert.StartsWith("HTTP/1.1 200", connectResponse);
 
             // 2. TLS over the tunnel
@@ -109,17 +109,17 @@ namespace ProxyMapService.Tests
             {
                 TargetHost = hostname,
                 RemoteCertificateValidationCallback = (_, _, _, _) => true // self-signed
-            }, token);
+            }, ct);
 
             // 3. Both requests in a single Write -> a single TLS record -> a single ReadAsync on the proxy side
-            await ssl.WriteAsync(pipelinedRequests, token);
-            await ssl.FlushAsync(token);
+            await ssl.WriteAsync(pipelinedRequests, ct);
+            await ssl.FlushAsync(ct);
 
             // 4. Read everything until close (the second request has Connection: close)
             using var ms = new MemoryStream();
             try
             {
-                await ssl.CopyToAsync(ms, token);
+                await ssl.CopyToAsync(ms, ct);
             }
             catch (IOException)
             {
@@ -130,14 +130,14 @@ namespace ProxyMapService.Tests
         }
 
         // Read byte by byte to avoid "eating" extra data after \r\n\r\n.
-        private static async Task<string> ReadHeadersAsync(Stream stream, CancellationToken token)
+        private static async Task<string> ReadHeadersAsync(Stream stream, CancellationToken ct)
         {
             var sb = new StringBuilder();
             var one = new byte[1];
 
             while (!sb.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
             {
-                int n = await stream.ReadAsync(one, token);
+                int n = await stream.ReadAsync(one, ct);
                 if (n == 0)
                 {
                     throw new EndOfStreamException("Connection closed while reading headers");

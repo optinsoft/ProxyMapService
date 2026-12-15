@@ -167,14 +167,14 @@ namespace ProxyMapService.Tests
             return new HttpClient(handler, disposeHandler: true);
         }
 
-        private static async Task<string> ReadHeadersAsync(Stream stream, CancellationToken token)
+        private static async Task<string> ReadHeadersAsync(Stream stream, CancellationToken ct)
         {
             var sb = new StringBuilder();
             var one = new byte[1];
 
             while (!sb.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
             {
-                int n = await stream.ReadAsync(one, token);
+                int n = await stream.ReadAsync(one, ct);
                 if (n == 0)
                 {
                     throw new EndOfStreamException("Connection closed while reading headers");

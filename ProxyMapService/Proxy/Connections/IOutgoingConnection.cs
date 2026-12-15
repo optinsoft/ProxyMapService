@@ -7,9 +7,14 @@ namespace ProxyMapService.Proxy.Connections
         bool Connected { get; }
 
         /// <summary>
-        /// Connects to the target node (supports both IPEndPoint and DnsEndPoint).
+        /// Resolves a domain name into a specific IPEndPoint, taking into account the DNS cache and round-robin.
         /// </summary>
-        ValueTask ConnectAsync(EndPoint remoteEndPoint, CancellationToken cancellationToken = default);
+        ValueTask<IPEndPoint> ResolveEndPointAsync(string hostname, int port, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Connects to an allowed IPEndPoint and updates the IP's health status upon success or failure.
+        /// </summary>
+        ValueTask ConnectAsync(IPEndPoint remoteEndPoint, CancellationToken ct = default);
 
         /// <summary>
         /// Returns a network stream for reading and writing (NetworkStream or WireGuardTcpStream).

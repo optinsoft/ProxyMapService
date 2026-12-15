@@ -43,7 +43,7 @@ namespace ProxyMapService.Proxy.Tunnels
             _rewriter = rewriter;
         }
 
-        protected override async Task ProcessAsync(ReadOnlyMemory<byte> data, CancellationToken token)
+        protected override async Task ProcessAsync(ReadOnlyMemory<byte> data, CancellationToken ct)
         {
             if (_failed) return;
 
@@ -59,28 +59,28 @@ namespace ProxyMapService.Proxy.Tunnels
                 // complete frames emitted before the violation are valid, the rest is withheld
                 if (output.WrittenCount > 0)
                 {
-                    await SendRawAsync(output.WrittenMemory, token);
+                    await SendRawAsync(output.WrittenMemory, ct);
                 }
-                await SendGoAwayAsync(token);
+                await SendGoAwayAsync(ct);
                 return;
             }
 
             if (output.WrittenCount > 0)
             {
-                await SendRawAsync(output.WrittenMemory, token);
+                await SendRawAsync(output.WrittenMemory, ct);
             }
             // logging follows the client's original encoding: the observer's HPACK state must track the client's
             _observer.Feed(H2Direction.ClientToServer, data.Span);
         }
 
-        private async Task SendGoAwayAsync(CancellationToken token)
+        private async Task SendGoAwayAsync(CancellationToken ct)
         {
             // the header block could not be re-encoded: a compression error for the whole connection
             var goaway = new byte[13];
             goaway[0] = 4; // payload length
             goaway[3] = H2.GoAway;
             BinaryPrimitives.WriteUInt32BigEndian(goaway.AsSpan(9, 4), H2Error.CompressionError);
-            await SendRawAsync(goaway, token);
+            await SendRawAsync(goaway, ct);
         }
 
         #region High-Performance Logging

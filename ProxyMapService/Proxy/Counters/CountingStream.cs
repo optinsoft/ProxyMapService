@@ -59,9 +59,9 @@ namespace ProxyMapService.Proxy.Counters
         public void ResumeReadCount() { _readCountPaused = false; }
         public void ResumeSendCount() { _sendCountPaused = false; }
 
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
         {
-            var bytesRead = await stream.ReadAsync(buffer, cancellationToken);
+            var bytesRead = await stream.ReadAsync(buffer, ct);
             if (!buffer.IsEmpty)
             {
                 if (!_readCountPaused)
@@ -76,13 +76,13 @@ namespace ProxyMapService.Proxy.Counters
             return bytesRead;
         }
 
-        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
         {
             if (!buffer.IsEmpty && !_sendCountPaused)
             {
                 sendCounter?.OnBytesSend(context, buffer.Length, buffer.ToArray(), 0, SendTunnelId);
             }
-            await stream.WriteAsync(buffer, cancellationToken);
+            await stream.WriteAsync(buffer, ct);
             if (!buffer.IsEmpty && !_sendCountPaused)
             {
                 sendCounter?.OnBytesSent(context, buffer.Length, buffer.ToArray(), 0, SendTunnelId);

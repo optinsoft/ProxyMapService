@@ -57,11 +57,11 @@ namespace ProxyMapService.Proxy.Tunnels
             base.Dispose(disposing);
         }
 
-        protected override async Task ProcessAsync(ReadOnlyMemory<byte> data, CancellationToken token)
+        protected override async Task ProcessAsync(ReadOnlyMemory<byte> data, CancellationToken ct)
         {
             _reader.Append(data.Span);
             while (_reader.TryRead(out var frame))
-                await HandleFrameAsync(frame, token);
+                await HandleFrameAsync(frame, ct);
         }
 
         private async Task HandleFrameAsync(H2Frame f, CancellationToken ct)

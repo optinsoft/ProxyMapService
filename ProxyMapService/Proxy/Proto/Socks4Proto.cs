@@ -13,13 +13,13 @@ namespace ProxyMapService.Proxy.Proto
             {
                 Array.Copy(context.Socks4.Bytes, 2, bytes, 2, 6);
             }
-            await context.IncomingStream.WriteAsync(bytes, context.Token);
+            await context.IncomingStream.WriteAsync(bytes, context.Ct);
         }
 
         public static async Task SendSocks4Request(SessionContext context, byte[] requestBytes)
         {
             if (context.OutgoingStream == null) return;
-            await context.OutgoingStream.WriteAsync(requestBytes, context.Token);
+            await context.OutgoingStream.WriteAsync(requestBytes, context.Ct);
         }
     }
 }

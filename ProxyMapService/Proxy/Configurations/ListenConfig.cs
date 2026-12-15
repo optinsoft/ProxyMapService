@@ -73,10 +73,11 @@
         /// <summary>
         /// Partial override of the global SslClientOptions for this listening port range.
         /// </summary>
-        public SslClientOptionsOverride? SslClientOptions { get; set; }
+        public SslClientConfigOverride? SslClientOptions { get; set; }
         /// <summary>
         /// Partial override of the global SslServerOptions for this listening port range.
         /// </summary>
-        public SslServerOptionsOverride? SslServerOptions { get; set; }
+        public SslServerConfigOverride? SslServerOptions { get; set; }
+        public DnsConfigOverride? DnsOptions { get; set; }
     }
 }

@@ -124,7 +124,7 @@ namespace ProxyMapService.Proxy.Handlers
                 return false;
             }
             return context.IncomingStream != null &&
-                   await context.IncomingStream.PeekTlsRecordAsync(context.Token) != null;
+                   await context.IncomingStream.PeekTlsRecordAsync(context.Ct) != null;
         }
     }
 }
