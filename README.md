@@ -24,14 +24,14 @@ cd ProxyMapService
 
 ## Build
 
-The project requires .NET 8.0 SDK. To build a self-contained executable for Windows x64, run the following publish command:
+The project requires .NET 10.0 SDK. To build a self-contained executable for Windows x64, run the following publish command:
 
 ```bash
 dotnet publish .\ProxyMapService\ProxyMapService.csproj -c Release -r win-x64
 ```
 
 After a successful build, the executable `ProxyMapService.exe` will be located in the following directory:
-`ProxyMapService\bin\Release\net8.0\win-x64\publish\`
+`ProxyMapService\bin\Release\net10.0\win-x64\publish\`
 
 ## Configuration
 
