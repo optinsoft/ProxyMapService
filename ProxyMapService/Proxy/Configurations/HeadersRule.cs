@@ -10,8 +10,8 @@ namespace ProxyMapService.Proxy.Configurations
     /// string); CR/LF characters are stripped from the value to prevent header injection.
     /// Remove — delete the given headers. Header names are compared case-insensitively.
     ///
-    /// Precedence: global (HTTP:RequestHeaders/HTTP:ResponseHeaders) &lt; Listen.RequestHeaders/
-    /// Listen.ResponseHeaders &lt; HostRule.RequestHeaders/HostRule.ResponseHeaders.
+    /// Precedence: global (HTTP:RequestHeaders/HTTP:ResponseHeaders) &lt; ProxyMapping.RequestHeaders/
+    /// ProxyMapping.ResponseHeaders &lt; HostRule.RequestHeaders/HostRule.ResponseHeaders.
     /// When the levels are merged, Set is merged by key (a higher level replaces the values of
     /// the same keys and adds new ones), the Remove lists are combined.
     /// </summary>

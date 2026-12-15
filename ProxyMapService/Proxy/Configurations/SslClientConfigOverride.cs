@@ -5,7 +5,7 @@ namespace ProxyMapService.Proxy.Configurations
     /// (per listening port range) or at the HostRule level (per target host).
     /// Only the properties explicitly set in the override replace the values
     /// inherited from the global configuration; the rest are left unchanged.
-    /// Precedence: global SslClientOptions &lt; Listen.SslClientOptions &lt; HostRule.SslClientOptions.
+    /// Precedence: global SslClientOptions &lt; ProxyMapping.SslClientOptions &lt; HostRule.SslClientOptions.
     /// </summary>
     public class SslClientConfigOverride
     {

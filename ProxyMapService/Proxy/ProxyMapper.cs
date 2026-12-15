@@ -108,9 +108,9 @@ namespace ProxyMapService.Proxy
 
             // Effective SSL configs for this listening port range:
             // global SslClient/SslServerOptions overridden by mapping.Listen.SslClient/SslServerOptions.
-            var listenSslClientOptions = sslClientOptions.ApplyOverride(mapping.Listen.SslClientOptions);
-            var listenSslServerOptions = sslServerOptions.ApplyOverride(mapping.Listen.SslServerOptions);
-            var listenDnsOptions = dnsOptions.ApplyOverride(mapping.Listen.DnsOptions);
+            var listenSslClientOptions = sslClientOptions.ApplyOverride(mapping.SslClientOptions);
+            var listenSslServerOptions = sslServerOptions.ApplyOverride(mapping.SslServerOptions);
+            var listenDnsOptions = dnsOptions.ApplyOverride(mapping.DnsOptions);
 
             IDnsProvider listenDnsProvider = listenDnsOptions.Mode == DnsMode.Custom
                 ? new RawUdpDnsProvider(DirectUdpDnsTransport.Instance, listenDnsOptions.ParsedServers)

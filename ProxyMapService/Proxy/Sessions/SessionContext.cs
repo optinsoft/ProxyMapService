@@ -67,12 +67,12 @@ namespace ProxyMapService.Proxy.Sessions
         public bool IgnoreHostRules { get; set; }
         /// <summary>
         /// Rules for editing request headers sent to the upstream server (global HTTP:RequestHeaders
-        /// merged with Listen.RequestHeaders and optionally overridden by a HostRule).
+        /// merged with ProxyMapping.RequestHeaders and optionally overridden by a HostRule).
         /// </summary>
         public HeadersRule RequestHeadersRule { get; set; }
         /// <summary>
         /// Rules for editing response headers sent back to the client (global HTTP:ResponseHeaders
-        /// merged with Listen.ResponseHeaders and optionally overridden by a HostRule).
+        /// merged with ProxyMapping.ResponseHeaders and optionally overridden by a HostRule).
         /// </summary>
         public HeadersRule ResponseHeadersRule { get; set; }
         public SslClientConfig SslClientOptions { get; set; }
@@ -342,8 +342,8 @@ namespace ProxyMapService.Proxy.Sessions
             DowngradeToHttp1ForCacheEnabled = !(mapping.Listen.DisableDowngradeToHttp1ForCache ?? httpOptions.DisableDowngradeToHttp1ForCache);
             DowngradeToHttp1ForOverwrittenHostEnabled = mapping.Listen.EnableDowngradeToHttp1ForOverwrittenHost ?? httpOptions.EnableDowngradeToHttp1ForOverwrittenHost;
             IgnoreHostRules = mapping.Listen.IgnoreHostRules;
-            RequestHeadersRule = HeadersRule.Merge(httpOptions.RequestHeaders, mapping.Listen.RequestHeaders);
-            ResponseHeadersRule = HeadersRule.Merge(httpOptions.ResponseHeaders, mapping.Listen.ResponseHeaders);
+            RequestHeadersRule = HeadersRule.Merge(httpOptions.RequestHeaders, mapping.RequestHeaders);
+            ResponseHeadersRule = HeadersRule.Merge(httpOptions.ResponseHeaders, mapping.ResponseHeaders);
             ProxyServer = mapping.ProxyServer;
             WireGuardTunnel = mapping.WireGuardTunnel;
             RootDir = mapping.RootDir;

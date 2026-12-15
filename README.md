@@ -192,22 +192,22 @@ When binding to a non-loopback address, make sure the proxy is not exposed to un
 
 The global `SslClientOptions` (outgoing TLS connections) and `SslServerOptions` (incoming TLS connections when decryption is enabled) can be refined at two levels:
 
-* **`Listen`** — inside a `ProxyMappings` entry, applies to all traffic of that listening port range (e.g. a different `EnabledSslProtocols` set for a specific port);
+* **`ProxyMapping`** — at the top level of a `ProxyMappings` entry (outside the `Listen` section), applies to all traffic of that listening port range (e.g. a different `EnabledSslProtocols` set for a specific port);
 * **`HostRule`** — inside the `HostRules` section, applies only to connections to the matching host (e.g. a dedicated server certificate for a particular host).
 
-Precedence: global `SslClientOptions`/`SslServerOptions` → `Listen.SslClientOptions`/`Listen.SslServerOptions` → `HostRule.SslClientOptions`/`HostRule.SslServerOptions`. Only the properties explicitly set in an override replace the inherited values; everything else is inherited from the level above. For `HostRule` the override is applied only when the rule matches the host and the rule's action is not `Deny`.
+Precedence: global `SslClientOptions`/`SslServerOptions` → `ProxyMapping.SslClientOptions`/`ProxyMapping.SslServerOptions` → `HostRule.SslClientOptions`/`HostRule.SslServerOptions`. Only the properties explicitly set in an override replace the inherited values; everything else is inherited from the level above. For `HostRule` the override is applied only when the rule matches the host and the rule's action is not `Deny`.
 
-Example — stricter protocols for a specific listening port and a dedicated certificate for one host:
+Example — stricter protocols for a specific mapping and a dedicated certificate for one host:
 
 ```json
 "ProxyMappings": [
 	{
 		"Listen": {
 			"Port": 5001,
-			"DecryptSSL": true,
-			"SslServerOptions": {
-				"EnabledSslProtocols": "Tls12,Tls13"
-			}
+			"DecryptSSL": true
+		},
+		"SslServerOptions": {
+			"EnabledSslProtocols": "Tls12,Tls13"
 		}
 	}
 ],
@@ -264,12 +264,12 @@ The proxy can edit HTTP headers on the fly: add or replace headers sent to the u
 The rules are configured at three levels, and the levels are merged:
 
 * **global** — the `HTTP` section (`HTTP:RequestHeaders` / `HTTP:ResponseHeaders`);
-* **`Listen`** — inside a `ProxyMappings` entry, applies to all traffic of that listening port range;
+* **`ProxyMapping`** — at the top level of a `ProxyMappings` entry (outside the `Listen` section), applies to all traffic of that listening port range;
 * **`HostRule`** — inside the `HostRules` section, applies only to the matching host (applied when the rule matches and its action is not `Deny`).
 
-Precedence: global → `Listen` → `HostRule`. When merging, `Set` is merged by key (a higher level replaces values of the same keys and adds new ones) and the `Remove` lists are combined.
+Precedence: global `HTTP:RequestHeaders`/`HTTP:ResponseHeaders` → `ProxyMapping.RequestHeaders`/`ProxyMapping.ResponseHeaders` → `HostRule.RequestHeaders`/`HostRule.ResponseHeaders`. When merging, `Set` is merged by key (a higher level replaces values of the same keys and adds new ones) and the `Remove` lists are combined.
 
-Example — global rules plus a per-host `Authorization` injection:
+Example — global rules plus a per-mapping and per-host configuration:
 
 ```json
 "ProxyMappings": [
@@ -277,14 +277,16 @@ Example — global rules plus a per-host `Authorization` injection:
 		"Listen": {
 			"Port": 5001,
 			"DecryptSSL": true
+		},
+		"RequestHeaders": {
+			"Set": {
+				"X-Gateway": "ProxyMapService"
+			}
 		}
 	}
 ],
 "HTTP": {
 	"RequestHeaders": {
-		"Set": {
-			"X-Gateway": "ProxyMapService"
-		},
 		"Remove": [
 			"Proxy-Authorization"
 		]
