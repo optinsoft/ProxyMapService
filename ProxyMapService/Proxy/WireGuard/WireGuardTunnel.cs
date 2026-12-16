@@ -1,6 +1,7 @@
 ﻿using Org.BouncyCastle.Crypto.Agreement;
 using Org.BouncyCastle.Crypto.Digests;
 using Org.BouncyCastle.Crypto.Macs;
+using Org.BouncyCastle.Crypto.Modes;
 using Org.BouncyCastle.Crypto.Parameters;
 using System.Buffers.Binary;
 using System.Net;
@@ -8,6 +9,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Channels;
+using System.Numerics;
 
 namespace ProxyMapService.Proxy.WireGuard
 {
@@ -19,6 +21,7 @@ namespace ProxyMapService.Proxy.WireGuard
             public required byte[] EphPriv { get; init; }
             public required byte[] ChainingKey { get; init; }
             public required byte[] Hash { get; init; }
+            public byte[]? LastMac1 { get; set; }
             public TaskCompletionSource<byte[]> ResponseTcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
@@ -27,10 +30,14 @@ namespace ProxyMapService.Proxy.WireGuard
         private readonly byte[] _clientPublicKey;
         private readonly byte[] _serverPublicKey;
         private readonly byte[] _presharedKey;
+        private readonly byte[] _outboundMac1Key;
+        private readonly byte[] _inboundMac1Key;
+        private readonly byte[] _cookieKey;
 
         private volatile WireGuardCryptoSession? _currentSession;
         private volatile WireGuardCryptoSession? _previousSession;
         private volatile PendingHandshake? _pendingHandshake;
+        private volatile byte[]? _currentCookie;
 
         private readonly Channel<byte[]> _incomingIpPackets = Channel.CreateUnbounded<byte[]>();
         private readonly CancellationTokenSource _cts = new();
@@ -41,6 +48,7 @@ namespace ProxyMapService.Proxy.WireGuard
         private static readonly byte[] Construction = Encoding.ASCII.GetBytes("Noise_IKpsk2_25519_ChaChaPoly_BLAKE2s");
         private static readonly byte[] Identifier = Encoding.ASCII.GetBytes("WireGuard v1 zx2c4 Jason@zx2c4.com");
         private static readonly byte[] LabelMac1 = Encoding.ASCII.GetBytes("mac1----");
+        private static readonly byte[] LabelCookie = Encoding.ASCII.GetBytes("cookie--");
 
         public TimeSpan RejectAfterTime { get; set; } = TimeSpan.FromSeconds(180);
 
@@ -62,6 +70,11 @@ namespace ProxyMapService.Proxy.WireGuard
             _serverPublicKey = Convert.FromBase64String(serverPubKeyBase64);
             _presharedKey = string.IsNullOrEmpty(pskBase64) ? new byte[32] : Convert.FromBase64String(pskBase64);
 
+            // Precompute protocol MAC and cookie derivation keys.
+            _outboundMac1Key = Blake2s(Concat(LabelMac1, _serverPublicKey));
+            _inboundMac1Key = Blake2s(Concat(LabelMac1, _clientPublicKey));
+            _cookieKey = Blake2s(Concat(LabelCookie, _serverPublicKey));
+
             // Start background loops for receiving UDP packets and monitoring session rekeys.
             _udpReceiveTask = Task.Run(UdpReceiveLoopAsync);
             _rekeyMonitorTask = Task.Run(RekeyMonitorLoopAsync);
@@ -82,7 +95,7 @@ namespace ProxyMapService.Proxy.WireGuard
                     }
                     catch (TimeoutException) when (attempt < 3)
                     {
-                        // Retry with a fresh ephemeral keypair and timestamp.
+                        // Retry with a fresh ephemeral keypair and timestamp (and cookie if received).
                     }
                 }
                 throw new TimeoutException("Failed to complete the handshake with the WireGuard server after 3 attempts.");
@@ -128,16 +141,24 @@ namespace ProxyMapService.Proxy.WireGuard
             encryptedTimestamp.CopyTo(packet, 88);
             hash = Blake2s(Concat(hash, encryptedTimestamp));
 
-            byte[] mac1Key = Blake2s(Concat(LabelMac1, _serverPublicKey));
-            byte[] mac1 = Blake2sKeyed(mac1Key, packet.AsSpan(0, 116).ToArray(), 16);
+            byte[] mac1 = Blake2sKeyed(_outboundMac1Key, packet.AsSpan(0, 116).ToArray(), 16);
             mac1.CopyTo(packet, 116);
+
+            // Attach mac2 if the peer previously issued a Cookie Reply.
+            byte[]? cookie = _currentCookie;
+            if (cookie is { Length: 16 })
+            {
+                byte[] mac2 = Blake2sKeyed(cookie, packet.AsSpan(0, 132).ToArray(), 16);
+                mac2.CopyTo(packet, 132);
+            }
 
             var pending = new PendingHandshake
             {
                 LocalIndex = localIndex,
                 EphPriv = ephPriv,
                 ChainingKey = chainingKey,
-                Hash = hash
+                Hash = hash,
+                LastMac1 = mac1
             };
             _pendingHandshake = pending;
 
@@ -247,9 +268,31 @@ namespace ProxyMapService.Proxy.WireGuard
                     {
                         uint receiverIdx = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(8, 4));
                         var pending = _pendingHandshake;
-                        if (pending != null && pending.LocalIndex == receiverIdx)
+                        if (pending != null && pending.LocalIndex == receiverIdx && VerifyHandshakeResponseMac1(buf))
                         {
                             pending.ResponseTcs.TrySetResult(buf);
+                        }
+                    }
+                    else if (msgType == 3 && buf.Length >= 64) // Cookie Reply
+                    {
+                        uint receiverIdx = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(4, 4));
+                        var pending = _pendingHandshake;
+                        if (pending != null && pending.LocalIndex == receiverIdx && pending.LastMac1 != null)
+                        {
+                            try
+                            {
+                                byte[] nonce24 = buf.AsSpan(8, 24).ToArray();
+                                byte[] encryptedCookie = buf.AsSpan(32, 32).ToArray();
+                                byte[] cookie = DecryptXChaCha20Poly1305(_cookieKey, nonce24, encryptedCookie, pending.LastMac1);
+                                if (cookie.Length == 16)
+                                {
+                                    _currentCookie = cookie;
+                                }
+                            }
+                            catch (CryptographicException)
+                            {
+                                // Ignore malformed or unauthenticated cookie replies.
+                            }
                         }
                     }
                     else if (msgType == 4 && buf.Length >= 32) // Transport Data
@@ -291,6 +334,12 @@ namespace ProxyMapService.Proxy.WireGuard
             catch (OperationCanceledException) { }
         }
 
+        private bool VerifyHandshakeResponseMac1(byte[] responsePacket)
+        {
+            byte[] expectedMac1 = Blake2sKeyed(_inboundMac1Key, responsePacket.AsSpan(0, 60).ToArray(), 16);
+            return CryptographicOperations.FixedTimeEquals(expectedMac1, responsePacket.AsSpan(60, 16));
+        }
+
         private async Task RekeyMonitorLoopAsync()
         {
             try
@@ -299,22 +348,33 @@ namespace ProxyMapService.Proxy.WireGuard
                 {
                     await Task.Delay(TimeSpan.FromSeconds(1), _cts.Token);
 
-                    var curr = _currentSession;
-                    if (curr != null)
+                    try
                     {
-                        long ageMs = Environment.TickCount64 - curr.CreatedTicks;
-                        // Trigger background rekey once the session reaches RekeyInterval (120s by default).
-                        if (ageMs >= RekeyInterval.TotalMilliseconds)
+                        var curr = _currentSession;
+                        if (curr != null)
                         {
-                            await HandshakeAsync(_cts.Token);
+                            long ageMs = Environment.TickCount64 - curr.CreatedTicks;
+                            // Trigger background rekey once the session reaches RekeyInterval (120s by default).
+                            if (ageMs >= RekeyInterval.TotalMilliseconds)
+                            {
+                                await HandshakeAsync(_cts.Token);
+                            }
+                        }
+
+                        // Expire previous session after REJECT_AFTER_TIME (180 seconds).
+                        var prev = _previousSession;
+                        if (prev != null && (Environment.TickCount64 - prev.CreatedTicks >= 180_000))
+                        {
+                            _previousSession = null;
                         }
                     }
-
-                    // Expire previous session after REJECT_AFTER_TIME (180 seconds).
-                    var prev = _previousSession;
-                    if (prev != null && (Environment.TickCount64 - prev.CreatedTicks >= 180_000))
+                    catch (OperationCanceledException) when (_cts.IsCancellationRequested)
                     {
-                        _previousSession = null;
+                        throw;
+                    }
+                    catch
+                    {
+                        // Keep the background rekey monitor alive across transient handshake failures.
                     }
                 }
             }
@@ -347,7 +407,7 @@ namespace ProxyMapService.Proxy.WireGuard
             BinaryPrimitives.WriteUInt64LittleEndian(nonce.AsSpan(4, 8), counter);
             byte[] ciphertext = new byte[plaintext.Length];
             byte[] tag = new byte[16];
-            using var chacha = new ChaCha20Poly1305(key);
+            using var chacha = new System.Security.Cryptography.ChaCha20Poly1305(key);
             chacha.Encrypt(nonce, plaintext, ciphertext, tag, aad);
             return Concat(ciphertext, tag);
         }
@@ -358,9 +418,71 @@ namespace ProxyMapService.Proxy.WireGuard
             BinaryPrimitives.WriteUInt64LittleEndian(nonce.AsSpan(4, 8), counter);
             int cipherLen = ciphertextWithTag.Length - 16;
             byte[] plaintext = new byte[cipherLen];
-            using var chacha = new ChaCha20Poly1305(key);
+            using var chacha = new System.Security.Cryptography.ChaCha20Poly1305(key);
             chacha.Decrypt(nonce, ciphertextWithTag.AsSpan(0, cipherLen), ciphertextWithTag.AsSpan(cipherLen, 16), plaintext, aad);
             return plaintext;
+        }
+
+        private static byte[] DecryptXChaCha20Poly1305(byte[] key, byte[] nonce24, byte[] ciphertextWithTag, byte[] aad)
+        {
+            // Derive a 12-byte sub-nonce using HChaCha20 and the last 8 bytes of the 24-byte nonce.
+            byte[] subKey = HChaCha20(key, nonce24.AsSpan(0, 16));
+            byte[] nonce12 = new byte[12];
+            nonce24.AsSpan(16, 8).CopyTo(nonce12.AsSpan(4, 8));
+
+            int cipherLen = ciphertextWithTag.Length - 16;
+            byte[] plaintext = new byte[cipherLen];
+            var cipher = new Org.BouncyCastle.Crypto.Modes.ChaCha20Poly1305();
+            var parameters = new AeadParameters(new KeyParameter(subKey), 128, nonce12, aad);
+            cipher.Init(false, parameters);
+            int len = cipher.ProcessBytes(ciphertextWithTag, 0, cipherLen, plaintext, 0);
+            cipher.DoFinal(plaintext, len);
+            return plaintext;
+        }
+
+        private static byte[] HChaCha20(byte[] key, ReadOnlySpan<byte> nonce16)
+        {
+            // Quarter-round helper for HChaCha20 key derivation (RFC / WireGuard cookie specification).
+            static void QuarterRound(uint[] s, int a, int b, int c, int d)
+            {
+                s[a] += s[b]; s[d] = BitOperations.RotateLeft(s[d] ^ s[a], 16);
+                s[c] += s[d]; s[b] = BitOperations.RotateLeft(s[b] ^ s[c], 12);
+                s[a] += s[b]; s[d] = BitOperations.RotateLeft(s[d] ^ s[a], 8);
+                s[c] += s[d]; s[b] = BitOperations.RotateLeft(s[b] ^ s[c], 7);
+            }
+
+            uint[] state = new uint[16];
+            state[0] = 0x61707865;
+            state[1] = 0x3320646e;
+            state[2] = 0x79622d32;
+            state[3] = 0x6b206574;
+
+            for (int i = 0; i < 8; i++)
+                state[4 + i] = BinaryPrimitives.ReadUInt32LittleEndian(key.AsSpan(i * 4, 4));
+
+            for (int i = 0; i < 4; i++)
+                state[12 + i] = BinaryPrimitives.ReadUInt32LittleEndian(nonce16.Slice(i * 4, 4));
+
+            for (int round = 0; round < 10; round++)
+            {
+                QuarterRound(state, 0, 4, 8, 12);
+                QuarterRound(state, 1, 5, 9, 13);
+                QuarterRound(state, 2, 6, 10, 14);
+                QuarterRound(state, 3, 7, 11, 15);
+
+                QuarterRound(state, 0, 5, 10, 15);
+                QuarterRound(state, 1, 6, 11, 12);
+                QuarterRound(state, 2, 7, 8, 13);
+                QuarterRound(state, 3, 4, 9, 14);
+            }
+
+            byte[] outKey = new byte[32];
+            for (int i = 0; i < 4; i++)
+                BinaryPrimitives.WriteUInt32LittleEndian(outKey.AsSpan(i * 4, 4), state[i]);
+            for (int i = 0; i < 4; i++)
+                BinaryPrimitives.WriteUInt32LittleEndian(outKey.AsSpan(16 + i * 4, 4), state[12 + i]);
+
+            return outKey;
         }
 
         private static byte[] Blake2s(byte[] data, int outLen = 32)
