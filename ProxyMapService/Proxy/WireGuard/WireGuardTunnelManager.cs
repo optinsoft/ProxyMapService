@@ -1,0 +1,154 @@
+﻿using ProxyMapService.Proxy.Configurations;
+using ProxyMapService.Proxy.DnsResolver;
+using System.Collections.Concurrent;
+using System.Net;
+
+namespace ProxyMapService.Proxy.WireGuard
+{
+    public sealed class WireGuardTunnelContext
+    {
+        public required WireGuardTunnel Tunnel { get; init; }
+        public required WireGuardNetworkStack Stack { get; init; }
+        public required IDnsProvider DnsProvider { get; init; }
+        public required DnsConfig EffectiveDnsConfig { get; init; }
+    }
+
+    public sealed class WireGuardTunnelManager : IAsyncDisposable
+    {
+        private readonly Dictionary<string, WireGuardConfig> _configs;
+        private readonly DnsConfig _globalDnsOptions;
+        private readonly ConcurrentDictionary<string, WireGuardTunnelContext> _contexts = new(StringComparer.OrdinalIgnoreCase);
+        private readonly SemaphoreSlim _initLock = new(1, 1);
+
+        public WireGuardTunnelManager(IConfiguration configuration, DnsConfig globalDnsOptions)
+        {
+            _globalDnsOptions = globalDnsOptions;
+            _configs = LoadConfigs(configuration);
+        }
+
+        /// <summary>
+        /// Returns the active network stack, DNS provider, and effective DNS settings for the specified tunnel.
+        /// On first access, initializes the tunnel and performs the Handshake.
+        /// </summary>
+        public async Task<WireGuardTunnelContext> GetContextAsync(string tunnelName, CancellationToken ct = default)
+        {
+            if (_contexts.TryGetValue(tunnelName, out var existing))
+                return existing;
+
+            await _initLock.WaitAsync(ct);
+            try
+            {
+                if (_contexts.TryGetValue(tunnelName, out existing))
+                    return existing;
+
+                if (!_configs.TryGetValue(tunnelName, out var cfg))
+                    throw new KeyNotFoundException($"WireGuard tunnel configuration '{tunnelName}' not found in appsettings.json.");
+
+                // Parse Endpoint ("IP:Port")
+                var endpointParts = cfg.Endpoint.Split(':');
+                if (endpointParts.Length != 2 || !int.TryParse(endpointParts[1], out int serverPort))
+                    throw new FormatException($"Invalid Endpoint format '{cfg.Endpoint}' for tunnel '{tunnelName}'. Expected 'IP:Port'.");
+
+                string serverIp = endpointParts[0].Trim();
+                var clientIp = IPAddress.Parse(cfg.ClientAddress.Split('/')[0].Trim());
+
+                // 1. Create the tunnel and perform the initial cryptographic Handshake
+                var tunnel = new WireGuardTunnel(
+                    serverIp,
+                    serverPort,
+                    cfg.ClientPrivateKey,
+                    cfg.ServerPublicKey,
+                    cfg.PresharedKey
+                );
+
+                try
+                {
+                    await tunnel.HandshakeAsync(ct);
+                }
+                catch
+                {
+                    await tunnel.DisposeAsync();
+                    throw;
+                }
+
+                // 2. Bring up the user-space TCP/UDP stack over the tunnel
+                var stack = new WireGuardNetworkStack(tunnel, clientIp);
+
+                // 3. Build effective DNS settings (tunnel settings or fallback to global)
+                var effectiveDns = ResolveEffectiveDnsConfig(cfg.Dns, _globalDnsOptions);
+                if (effectiveDns.ParsedServers.Count == 0)
+                {
+                    await stack.DisposeAsync();
+                    await tunnel.DisposeAsync();
+                    throw new InvalidOperationException($"No DNS server is configured for WireGuard tunnel '{tunnelName}'.");
+                }
+
+                var dnsTransport = new WireGuardDnsTransport(tunnelName, stack);
+                var dnsProvider = new RawUdpDnsProvider(dnsTransport, effectiveDns.ParsedServers);
+
+                var context = new WireGuardTunnelContext
+                {
+                    Tunnel = tunnel,
+                    Stack = stack,
+                    DnsProvider = dnsProvider,
+                    EffectiveDnsConfig = effectiveDns
+                };
+
+                _contexts[tunnelName] = context;
+                return context;
+            }
+            finally
+            {
+                _initLock.Release();
+            }
+        }
+
+        private static DnsConfig ResolveEffectiveDnsConfig(DnsConfig? tunnelDns, DnsConfig dnsOptions)
+        {
+            if (tunnelDns == null)
+                return dnsOptions;
+
+            return new DnsConfig
+            {
+                Mode = DnsMode.Custom, // Raw UDP inside the tunnel is always used for WireGuard
+                Servers = tunnelDns.Servers.Count > 0 ? tunnelDns.Servers : dnsOptions.Servers,
+                IncludeIpv6 = tunnelDns.IncludeIpv6,
+                Ipv4First = tunnelDns.Ipv4First,
+                FailurePenaltySeconds = tunnelDns.FailurePenaltySeconds,
+                MinCacheTtlSeconds = tunnelDns.MinCacheTtlSeconds,
+                MaxCacheTtlSeconds = tunnelDns.MaxCacheTtlSeconds
+            };
+        }
+
+        private static Dictionary<string, WireGuardConfig> LoadConfigs(IConfiguration configuration)
+        {
+            var section = configuration.GetSection("WireGuardTunnels");
+            var result = section.Get<Dictionary<string, WireGuardConfig>>() ?? new(StringComparer.OrdinalIgnoreCase);
+
+            // Account for the Servers array override in the top config layer (appsettings.Development.json)
+            foreach (var (name, cfg) in result)
+            {
+                if (cfg.Dns == null) continue;
+
+                var serversSection = ConfigurationTopLayerBinder.GetTopLayerSection(configuration, $"WireGuardTunnels:{name}:Dns:Servers");
+                if (serversSection.Exists())
+                {
+                    cfg.Dns.Servers = serversSection.Get<List<string>>() ?? [];
+                }
+            }
+
+            return result;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            foreach (var ctx in _contexts.Values)
+            {
+                await ctx.Stack.DisposeAsync();
+                await ctx.Tunnel.DisposeAsync();
+            }
+            _contexts.Clear();
+            _initLock.Dispose();
+        }
+    }
+}

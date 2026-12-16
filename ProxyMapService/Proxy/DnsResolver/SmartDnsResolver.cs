@@ -15,6 +15,8 @@ namespace ProxyMapService.Proxy.DnsResolver
             IDnsProvider provider,
             bool includeIpv6 = true,
             bool ipv4First = true,
+            int minCacheTtlSeconds = 30,
+            int maxCacheTtlSeconds = 600,
             CancellationToken ct = default)
         {
             if (IPAddress.TryParse(hostname, out var parsedIp))
@@ -28,9 +30,13 @@ namespace ProxyMapService.Proxy.DnsResolver
                 return cached;
             }
 
-            var (addresses, ttl) = await provider.LookupAsync(hostname, includeIpv6, ipv4First, ct);
+            var (addresses, rawTtl) = await provider.LookupAsync(hostname, includeIpv6, ipv4First, ct);
 
-            var entry = new DnsCacheEntry(addresses, DateTime.UtcNow.Add(ttl));
+            var minTtl = TimeSpan.FromSeconds(minCacheTtlSeconds);
+            var maxTtl = TimeSpan.FromSeconds(maxCacheTtlSeconds);
+            var clampedTtl = rawTtl < minTtl ? minTtl : (rawTtl > maxTtl ? maxTtl : rawTtl);
+
+            var entry = new DnsCacheEntry(addresses, DateTime.UtcNow.Add(clampedTtl));
             _cache[cacheKey] = entry;
             return entry;
         }

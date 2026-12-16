@@ -3,7 +3,7 @@ using ProxyMapService.Proxy.Configurations;
 
 namespace ProxyMapService.Interfaces
 {
-    public interface IProxyService : IDisposable
+    public interface IProxyService : IAsyncDisposable
     {
         CancellationToken StoppingToken { get; set; }
         bool Started { get; }

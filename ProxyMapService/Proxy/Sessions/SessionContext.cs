@@ -13,6 +13,7 @@ using ProxyMapService.Proxy.Network;
 using ProxyMapService.Proxy.Providers;
 using ProxyMapService.Proxy.RoutingLoopDetector;
 using ProxyMapService.Proxy.Tls;
+using ProxyMapService.Proxy.WireGuard;
 using System.Collections.Concurrent;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -80,6 +81,7 @@ namespace ProxyMapService.Proxy.Sessions
         public DnsConfig DnsOptions { get; set; }
         public SmartDnsResolver DnsResolver { get; }
         public IDnsProvider DnsProvider { get; set; }
+        public WireGuardTunnelManager TunnelManager { get; set; }
         public X509Certificate2? ServerCertificate { get; set; }
         public X509Certificate2? CACertificate { get; set; }
         public IProxyProvider ProxyProvider { get; private set; }
@@ -331,7 +333,7 @@ namespace ProxyMapService.Proxy.Sessions
             List<CacheRule> cacheRules, CacheManager cacheManager, HttpConfig httpOptions,
             SslClientConfig sslClientOptions, SslServerConfig sslServerOptions,
             DnsConfig dnsOptions, SmartDnsResolver dnsResolver, IDnsProvider dnsProvider,
-            ProxyCounters proxyCounters, ILogger logger, 
+            WireGuardTunnelManager tunnelManager, ProxyCounters proxyCounters, ILogger logger, 
             CancellationToken ct)
         {
             InboundEndpoint = inboundEndpoint;
@@ -378,6 +380,7 @@ namespace ProxyMapService.Proxy.Sessions
             DnsOptions = dnsOptions;
             DnsResolver = dnsResolver;
             DnsProvider = dnsProvider;
+            TunnelManager = tunnelManager;
             ProxyCounters = proxyCounters;
             Logger = logger;
             Ct = ct;

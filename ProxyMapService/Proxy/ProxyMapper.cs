@@ -9,6 +9,7 @@ using ProxyMapService.Proxy.Listeners;
 using ProxyMapService.Proxy.Providers;
 using ProxyMapService.Proxy.RoutingLoopDetector;
 using ProxyMapService.Proxy.Sessions;
+using ProxyMapService.Proxy.WireGuard;
 using System.Net.Sockets;
 
 namespace ProxyMapService.Proxy
@@ -17,7 +18,7 @@ namespace ProxyMapService.Proxy
         IRoutingLoopDetector loopDetector, SessionAPIConfig sessionAPI, List<HostRule> hostRules, 
         List<CacheRule> cacheRules, CacheManager cacheManager, HttpConfig httpOptions,
         SslClientConfig sslClientOptions, SslServerConfig sslServerOptions,
-        DnsConfig dnsOptions, SmartDnsResolver dnsResolver, 
+        DnsConfig dnsOptions, SmartDnsResolver dnsResolver, WireGuardTunnelManager tunnelManager,
         ProxyCounters proxyCounters, ILogger serviceLogger, ILogger sessionLogger, 
         int maxListenerStartRetries, CancellationToken stoppingToken)
     {
@@ -124,7 +125,8 @@ namespace ProxyMapService.Proxy
                     mapping, loopDetector, sessionAPI, proxyProvider, proxyAuthenticator, 
                     sessionManager, hostRules, _cacheRules ?? cacheRules, cacheManager, 
                     httpOptions, listenSslClientOptions, listenSslServerOptions,
-                    listenDnsOptions, dnsResolver, listenDnsProvider, proxyCounters, sessionLogger, ct);
+                    listenDnsOptions, dnsResolver, listenDnsProvider, tunnelManager,
+                    proxyCounters, sessionLogger, ct);
             }
 
             using var listener = new Listener(inboundEndPoint, incomingClientHandler, serviceLogger, dualMode);

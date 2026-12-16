@@ -14,6 +14,7 @@ using ProxyMapService.Proxy.Http2;
 using ProxyMapService.Proxy.RoutingLoopDetector;
 using ProxyMapService.Proxy.Sessions;
 using ProxyMapService.Proxy.Tls;
+using ProxyMapService.Proxy.WireGuard;
 using ProxyMapService.Utils;
 using ProxyMapService.WebLogging;
 
@@ -41,6 +42,7 @@ namespace ProxyMapService.Services
         private readonly List<CacheRule> _cacheRules = [];
         private CacheRepository? _cacheRepository;
         private CacheManager? _cacheManager;
+        private WireGuardTunnelManager? _wireGuardTunnelManager;
         private readonly List<PortRange> _listenPorts = [];
         private readonly IRoutingLoopDetector _routingLoopDetector = new RoutingLoopDetector();
         // Kept alive for the whole lifetime of the mapping tasks: sessions lazily read the
@@ -48,8 +50,6 @@ namespace ProxyMapService.Services
         // Disposed here when the service is shut down (DI container disposes the singleton),
         // or in StartProxyMappingTasks() when the service is restarted.
         private SslServerConfig? _sslServerOptions;
-        private readonly List<WireGuardConfig> _wireguardTunnels = [];
-        private readonly List<IConfigurationRoot> _wireguardFileConfigurations = [];
 
         public CancellationToken StoppingToken { 
             get => _stoppingToken; 
@@ -157,33 +157,6 @@ namespace ProxyMapService.Services
             _hostsCounter.Reset();
         }
 
-        private void LoadWireGuardTunnels()
-        {
-            var wireguardConfig = _configuration.GetSection("WireGuardTunnels").Get<WireGuardTunnels>() ?? new WireGuardTunnels();
-
-            _wireguardTunnels.Clear();
-            _wireguardTunnels.AddRange(wireguardConfig.Items);
-            _wireguardFileConfigurations.Clear();
-
-            foreach (var wireguardFile in wireguardConfig.Files)
-            {
-                var fileConfig = new ConfigurationBuilder()
-                    .SetBasePath(Directory.GetCurrentDirectory())
-                    .AddJsonFile(wireguardFile.Path, optional: false)
-                    .Build();
-                _wireguardFileConfigurations.Add(fileConfig);
-            }
-
-            foreach (var fileConfig in _wireguardFileConfigurations)
-            {
-                var addWireGuardTunnels = fileConfig.GetSection("Items").Get<List<WireGuardConfig>>();
-                if (addWireGuardTunnels != null)
-                {
-                    _wireguardTunnels.AddRange(addWireGuardTunnels);
-                }
-            }
-        }
-
         public void StartProxyMappingTasks()
         {
             if (_started)
@@ -209,8 +182,6 @@ namespace ProxyMapService.Services
 
             var proxyMappings = ConfigurationTopLayerBinder.GetTopLayerSection(_configuration, "ProxyMappings").Get<List<ProxyMapping>>();
 
-            LoadWireGuardTunnels();
-
             var sessionAPI = _configuration.GetSection("SessionAPI").Get<SessionAPIConfig>() ?? new SessionAPIConfig();
             var httpOptions = _configuration.GetSection("HTTP").Get<HttpConfig>() ?? new HttpConfig();
             var sslClientOptions = _configuration.GetSection("SslClientOptions").Get<SslClientConfig>() ?? new SslClientConfig();
@@ -235,6 +206,8 @@ namespace ProxyMapService.Services
             }
 
             var dnsOptions = ConfigurationTopLayerBinder.GetDnsOptions(_configuration);
+
+            _wireGuardTunnelManager = new WireGuardTunnelManager(_configuration, dnsOptions);
 
             var detailedLogging = _configuration.GetSection("DetailedLogging");
             Session.LogStepEnabled = detailedLogging.GetValue<bool>("LogStep", false);
@@ -288,7 +261,7 @@ namespace ProxyMapService.Services
                     tasks.Add(new ProxyMapper(mapping, _listenPorts, _routingLoopDetector,
                         sessionAPI, _hostRules, _cacheRules, _cacheManager,
                         httpOptions, sslClientOptions, sslServerOptions, 
-                        dnsOptions, _dnsResolver, _proxyCounters, 
+                        dnsOptions, _dnsResolver, _wireGuardTunnelManager, _proxyCounters, 
                         _logger, _sessionLogger, _maxListenerStartRetries, 
                         ct).Start());
                 }
@@ -324,21 +297,20 @@ namespace ProxyMapService.Services
             _cts.Cancel();
         }
 
-        public void Dispose()
+        public async ValueTask DisposeAsync()
         {
-            Dispose(true);
+            if (_wireGuardTunnelManager != null)
+            {
+                await _wireGuardTunnelManager.DisposeAsync().ConfigureAwait(false);
+                _wireGuardTunnelManager = null;
+            }
+
+            _sslServerOptions?.Dispose();
+            _sslServerOptions = null;
+
             GC.SuppressFinalize(this);
         }
-
-        protected virtual void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                _sslServerOptions?.Dispose();
-                _sslServerOptions = null;
-            }
-        }
-
+        
         public string GetServiceInfo()
         {
             return _serviceInfo;

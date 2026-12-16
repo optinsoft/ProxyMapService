@@ -7,6 +7,7 @@ using ProxyMapService.Proxy.DnsResolver;
 using ProxyMapService.Proxy.Handlers;
 using ProxyMapService.Proxy.Providers;
 using ProxyMapService.Proxy.RoutingLoopDetector;
+using ProxyMapService.Proxy.WireGuard;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 
@@ -87,7 +88,8 @@ namespace ProxyMapService.Proxy.Sessions
             List<CacheRule> cacheRules, CacheManager cacheManager,
             HttpConfig httpOptions, SslClientConfig sslClientOptions, SslServerConfig sslServerOptions,
             DnsConfig dnsOptions, SmartDnsResolver dnsResolver, IDnsProvider dnsProvider,
-            ProxyCounters proxyCounters, ILogger logger, CancellationToken ct)
+            WireGuardTunnelManager tunnelManager, ProxyCounters proxyCounters, ILogger logger, 
+            CancellationToken ct)
         {
             var incomingEndPoint = incomingClient.Client.RemoteEndPoint;
             if (incomingEndPoint is System.Net.IPEndPoint ipEndPoint)
@@ -131,7 +133,7 @@ namespace ProxyMapService.Proxy.Sessions
                     hostRules, cacheRules, cacheManager, 
                     httpOptions, sslClientOptions, sslServerOptions, 
                     dnsOptions, dnsResolver, dnsProvider, 
-                    proxyCounters, logger, ct);
+                    tunnelManager, proxyCounters, logger, ct);
                 proxyCounters.SessionsCounter?.OnSessionStarted(context);
                 var step = HandleStep.Initialize;
                 do

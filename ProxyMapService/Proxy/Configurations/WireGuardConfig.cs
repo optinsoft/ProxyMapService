@@ -7,6 +7,6 @@
         public required string ClientPrivateKey { get; set; }
         public required string ServerPublicKey { get; set; }
         public string? PresharedKey { get; set; }
-        public List<string> DnsServers { get; set; } = ["1.1.1.1"];
+        public DnsConfig? Dns { get; set; }
     }
 }

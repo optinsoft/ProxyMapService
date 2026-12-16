@@ -1,4 +1,5 @@
 ﻿using ProxyMapService.Proxy.Sessions;
+using ProxyMapService.Proxy.WireGuard;
 
 namespace ProxyMapService.Proxy.Connections
 {
@@ -6,13 +7,17 @@ namespace ProxyMapService.Proxy.Connections
     {
         public static IOutgoingConnection CreateOutgoingConnection(SessionContext context)
         {
-            var connection = new DirectTcpConnection(
+            if (!string.IsNullOrEmpty(context.WireGuardTunnel))
+            {
+                return new WireGuardConnection(
+                    context.TunnelManager, 
+                    context.DnsResolver, 
+                    context.WireGuardTunnel);
+            }
+            return new DirectTcpConnection(
                 context.DnsResolver,
                 context.DnsProvider,
-                includeIpv6: context.DnsOptions.IncludeIpv6,
-                ipv4First: context.DnsOptions.Ipv4First,
-                failurePenaltySeconds: context.DnsOptions.FailurePenaltySeconds);
-            return connection;
+                context.DnsOptions);
         }
     }
 }

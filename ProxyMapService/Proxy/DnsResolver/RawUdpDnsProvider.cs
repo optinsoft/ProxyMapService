@@ -64,8 +64,8 @@ namespace ProxyMapService.Proxy.DnsResolver
 
                     if (allIps.Count > 0)
                     {
-                        int effectiveTtlSeconds = Math.Clamp(minTtl == int.MaxValue ? 60 : minTtl, 30, 600);
-                        return (allIps, TimeSpan.FromSeconds(effectiveTtlSeconds));
+                        int rawTtlSeconds = minTtl == int.MaxValue ? 60 : minTtl;
+                        return (allIps, TimeSpan.FromSeconds(rawTtlSeconds));
                     }
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)

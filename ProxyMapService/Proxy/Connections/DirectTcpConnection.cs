@@ -1,4 +1,5 @@
-﻿using ProxyMapService.Proxy.DnsResolver;
+﻿using ProxyMapService.Proxy.Configurations;
+using ProxyMapService.Proxy.DnsResolver;
 using System.Net;
 using System.Net.Sockets;
 
@@ -9,8 +10,7 @@ namespace ProxyMapService.Proxy.Connections
         private readonly TcpClient _client = new();
         private readonly SmartDnsResolver _dnsResolver;
         private readonly IDnsProvider _dnsProvider;
-        private readonly bool _includeIpv6;
-        private readonly bool _ipv4First;
+        private readonly DnsConfig _dnsOptions;
         private readonly TimeSpan _failurePenalty;
 
         private DnsCacheEntry? _lastDnsEntry;
@@ -18,20 +18,25 @@ namespace ProxyMapService.Proxy.Connections
 
         public bool Connected => _client.Connected;
 
-        public DirectTcpConnection(SmartDnsResolver dnsResolver, IDnsProvider dnsProvider, 
-            bool includeIpv6 = true, bool ipv4First = true, int failurePenaltySeconds = 60)
+        public DirectTcpConnection(SmartDnsResolver dnsResolver, IDnsProvider dnsProvider, DnsConfig dnsOptions)
         {
             _dnsResolver = dnsResolver;
             _dnsProvider = dnsProvider;
-            _includeIpv6 = includeIpv6;
-            _ipv4First = ipv4First;
-            _failurePenalty = TimeSpan.FromSeconds(failurePenaltySeconds);
+            _dnsOptions = dnsOptions;
+            _failurePenalty = TimeSpan.FromSeconds(_dnsOptions.FailurePenaltySeconds);
         }
 
         public async ValueTask<IPEndPoint> ResolveEndPointAsync(string hostname, int port, CancellationToken ct = default)
         {
-            _lastDnsEntry = await _dnsResolver.ResolveAsync(hostname, _dnsProvider, includeIpv6: _includeIpv6, ipv4First: _ipv4First, ct: ct);
-            _lastResolvedIp = _lastDnsEntry.GetNextIp(ipv4First: _includeIpv6 && _ipv4First);
+            _lastDnsEntry = await _dnsResolver.ResolveAsync(
+                hostname, 
+                _dnsProvider, 
+                _dnsOptions.IncludeIpv6, 
+                _dnsOptions.Ipv4First, 
+                _dnsOptions.MinCacheTtlSeconds,
+                _dnsOptions.MaxCacheTtlSeconds,
+                ct);
+            _lastResolvedIp = _lastDnsEntry.GetNextIp(ipv4First: _dnsOptions.IncludeIpv6 && _dnsOptions.Ipv4First);
             return new IPEndPoint(_lastResolvedIp, port);
         }
 
