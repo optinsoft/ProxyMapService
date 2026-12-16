@@ -13,16 +13,6 @@ namespace ProxyMapService.Proxy.WireGuard
 {
     public class WireGuardTunnel : IAsyncDisposable
     {
-        private sealed class CryptoSession
-        {
-            public required uint LocalIndex { get; init; }
-            public required uint RemoteIndex { get; init; }
-            public required byte[] SendKey { get; init; }
-            public required byte[] RecvKey { get; init; }
-            public required long CreatedTicks { get; init; }
-            public ulong SendCounter;
-        }
-
         private sealed class PendingHandshake
         {
             public required uint LocalIndex { get; init; }
@@ -38,8 +28,8 @@ namespace ProxyMapService.Proxy.WireGuard
         private readonly byte[] _serverPublicKey;
         private readonly byte[] _presharedKey;
 
-        private volatile CryptoSession? _currentSession;
-        private volatile CryptoSession? _previousSession;
+        private volatile WireGuardCryptoSession? _currentSession;
+        private volatile WireGuardCryptoSession? _previousSession;
         private volatile PendingHandshake? _pendingHandshake;
 
         private readonly Channel<byte[]> _incomingIpPackets = Channel.CreateUnbounded<byte[]>();
@@ -72,7 +62,7 @@ namespace ProxyMapService.Proxy.WireGuard
             _serverPublicKey = Convert.FromBase64String(serverPubKeyBase64);
             _presharedKey = string.IsNullOrEmpty(pskBase64) ? new byte[32] : Convert.FromBase64String(pskBase64);
 
-            // Start a single background loop for receiving UDP packets and monitoring rekeys.
+            // Start background loops for receiving UDP packets and monitoring session rekeys.
             _udpReceiveTask = Task.Run(UdpReceiveLoopAsync);
             _rekeyMonitorTask = Task.Run(RekeyMonitorLoopAsync);
         }
@@ -82,7 +72,7 @@ namespace ProxyMapService.Proxy.WireGuard
             await _handshakeLock.WaitAsync(ct);
             try
             {
-                // Attempt the handshake up to 3 times, with a 5-second timeout for each attempt, as specified by REKEY_TIMEOUT.
+                // Attempt the handshake up to 3 times, with a 5-second timeout per attempt (REKEY_TIMEOUT).
                 for (int attempt = 1; attempt <= 3; attempt++)
                 {
                     try
@@ -92,7 +82,7 @@ namespace ProxyMapService.Proxy.WireGuard
                     }
                     catch (TimeoutException) when (attempt < 3)
                     {
-                        // Retry with a new ephemeral key and timestamp.
+                        // Retry with a fresh ephemeral keypair and timestamp.
                     }
                 }
                 throw new TimeoutException("Failed to complete the handshake with the WireGuard server after 3 attempts.");
@@ -189,9 +179,9 @@ namespace ProxyMapService.Proxy.WireGuard
 
             uint? oldIndex = _currentSession?.LocalIndex;
 
-            // Switch sessions seamlessly: the current session becomes the previous one, and the new session becomes the current one.
+            // Rotate sessions seamlessly so in-flight packets on the previous session can still be decrypted.
             _previousSession = _currentSession;
-            _currentSession = new CryptoSession
+            _currentSession = new WireGuardCryptoSession
             {
                 LocalIndex = localIndex,
                 RemoteIndex = remoteIndex,
@@ -211,17 +201,22 @@ namespace ProxyMapService.Proxy.WireGuard
         {
             var session = _currentSession ?? throw new InvalidOperationException("Handshake has not been completed.");
 
-            // Check RejectAfterTime (REJECT_AFTER_TIME = 180 seconds).
+            // Enforce REJECT_AFTER_TIME (180 seconds).
             if (Environment.TickCount64 - session.CreatedTicks >= RejectAfterTime.TotalMilliseconds)
             {
                 throw new InvalidOperationException("The WireGuard keys have expired.");
+            }
+
+            // Enforce REJECT_AFTER_MESSAGES and atomically reserve a unique counter.
+            if (!session.TryReserveSendCounter(out ulong counter))
+            {
+                throw new InvalidOperationException("The WireGuard session message limit has been reached.");
             }
 
             int paddedLen = (ipPacket.Length + 15) & ~15;
             byte[] padded = new byte[paddedLen];
             ipPacket.Span.CopyTo(padded);
 
-            ulong counter = Interlocked.Increment(ref session.SendCounter) - 1;
             byte[] encrypted = EncryptChaCha20Poly1305(session.SendKey, counter, padded, Array.Empty<byte>());
 
             byte[] transportPacket = new byte[16 + encrypted.Length];
@@ -261,25 +256,34 @@ namespace ProxyMapService.Proxy.WireGuard
                     {
                         uint receiverIdx = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(4, 4));
                         ulong counter = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(8, 8));
-                        // Find the session by index (check the current session first, then the previous one for packets still in transit).
-                        CryptoSession? session = null;
+
+                        // Match current session first, then previous session for packets still in flight.
+                        WireGuardCryptoSession? session = null;
                         var curr = _currentSession;
                         var prev = _previousSession;
                         if (curr != null && curr.LocalIndex == receiverIdx) session = curr;
                         else if (prev != null && prev.LocalIndex == receiverIdx) session = prev;
+
                         if (session == null) continue;
                         if (Environment.TickCount64 - session.CreatedTicks >= 180_000) continue;
+
+                        byte[] plaintext;
                         try
                         {
-                            byte[] plaintext = DecryptChaCha20Poly1305(session.RecvKey, counter, buf.AsSpan(16).ToArray(), Array.Empty<byte>());
-                            if (plaintext.Length > 0) // Ignore empty keepalive packets.
-                            {
-                                _incomingIpPackets.Writer.TryWrite(plaintext);
-                            }
+                            // Authenticate and decrypt before updating the anti-replay window so forged packets cannot shift it.
+                            plaintext = DecryptChaCha20Poly1305(session.RecvKey, counter, buf.AsSpan(16).ToArray(), Array.Empty<byte>());
                         }
                         catch (CryptographicException)
                         {
-                            // Ignore packets with an invalid authentication tag.
+                            // Ignore packets that fail authentication.
+                            continue;
+                        }
+
+                        if (!session.TryAcceptRecvCounter(counter)) continue;
+
+                        if (plaintext.Length > 0) // Ignore empty keepalive packets.
+                        {
+                            _incomingIpPackets.Writer.TryWrite(plaintext);
                         }
                     }
                 }
@@ -299,14 +303,14 @@ namespace ProxyMapService.Proxy.WireGuard
                     if (curr != null)
                     {
                         long ageMs = Environment.TickCount64 - curr.CreatedTicks;
-                        // If the session is older than RekeyInterval (REKEY_AFTER_TIME = 120 seconds), rekey in the background.
+                        // Trigger background rekey once the session reaches RekeyInterval (120s by default).
                         if (ageMs >= RekeyInterval.TotalMilliseconds)
                         {
                             await HandshakeAsync(_cts.Token);
                         }
                     }
 
-                    // Clear the previous session if it is older than 180 seconds (REJECT_AFTER_TIME).
+                    // Expire previous session after REJECT_AFTER_TIME (180 seconds).
                     var prev = _previousSession;
                     if (prev != null && (Environment.TickCount64 - prev.CreatedTicks >= 180_000))
                     {
@@ -325,7 +329,7 @@ namespace ProxyMapService.Proxy.WireGuard
             await Task.WhenAll(_udpReceiveTask, _rekeyMonitorTask);
         }
 
-        #region Cryptographic helpers (unchanged)
+        #region Cryptographic helpers
         private static byte[] DerivePublicKey(byte[] privKey) => new X25519PrivateKeyParameters(privKey, 0).GeneratePublicKey().GetEncoded();
 
         private static byte[] X25519(byte[] privKey, byte[] pubKey)
@@ -347,7 +351,7 @@ namespace ProxyMapService.Proxy.WireGuard
             chacha.Encrypt(nonce, plaintext, ciphertext, tag, aad);
             return Concat(ciphertext, tag);
         }
-        
+
         private static byte[] DecryptChaCha20Poly1305(byte[] key, ulong counter, byte[] ciphertextWithTag, byte[] aad)
         {
             byte[] nonce = new byte[12];
@@ -358,7 +362,7 @@ namespace ProxyMapService.Proxy.WireGuard
             chacha.Decrypt(nonce, ciphertextWithTag.AsSpan(0, cipherLen), ciphertextWithTag.AsSpan(cipherLen, 16), plaintext, aad);
             return plaintext;
         }
-        
+
         private static byte[] Blake2s(byte[] data, int outLen = 32)
         {
             var digest = new Blake2sDigest(outLen * 8);
@@ -367,7 +371,7 @@ namespace ProxyMapService.Proxy.WireGuard
             digest.DoFinal(res, 0);
             return res;
         }
-        
+
         private static byte[] Blake2sKeyed(byte[] key, byte[] data, int outLen = 32)
         {
             var digest = new Blake2sDigest(key, outLen, null, null);
@@ -376,7 +380,7 @@ namespace ProxyMapService.Proxy.WireGuard
             digest.DoFinal(res, 0);
             return res;
         }
-        
+
         private static byte[] HmacBlake2s(byte[] key, byte[] data)
         {
             var hmac = new HMac(new Blake2sDigest(256));
@@ -386,13 +390,13 @@ namespace ProxyMapService.Proxy.WireGuard
             hmac.DoFinal(res, 0);
             return res;
         }
-        
+
         private static byte[] Hkdf1(byte[] chainingKey, byte[] input)
         {
             byte[] temp = HmacBlake2s(chainingKey, input);
             return HmacBlake2s(temp, new byte[] { 0x01 });
         }
-        
+
         private static (byte[], byte[]) Hkdf2(byte[] chainingKey, byte[] input)
         {
             byte[] temp = HmacBlake2s(chainingKey, input);
@@ -400,7 +404,7 @@ namespace ProxyMapService.Proxy.WireGuard
             byte[] out2 = HmacBlake2s(temp, Concat(out1, new byte[] { 0x02 }));
             return (out1, out2);
         }
-        
+
         private static (byte[], byte[], byte[]) Hkdf3(byte[] chainingKey, byte[] input)
         {
             byte[] temp = HmacBlake2s(chainingKey, input);
@@ -409,7 +413,7 @@ namespace ProxyMapService.Proxy.WireGuard
             byte[] out3 = HmacBlake2s(temp, Concat(out2, new byte[] { 0x03 }));
             return (out1, out2, out3);
         }
-        
+
         private static byte[] GetTai64N()
         {
             var now = DateTimeOffset.UtcNow;
@@ -420,7 +424,7 @@ namespace ProxyMapService.Proxy.WireGuard
             BinaryPrimitives.WriteUInt32BigEndian(res.AsSpan(8, 4), nanos);
             return res;
         }
-        
+
         private static byte[] Concat(byte[] a, byte[] b)
         {
             byte[] res = new byte[a.Length + b.Length];

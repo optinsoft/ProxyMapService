@@ -26,6 +26,8 @@ namespace ProxyMapService.Proxy.WireGuard
         private uint _ackNum;
         private bool _connected;
         private bool _disposed;
+        private bool _finReceived;
+        private uint _finSeq;
         private volatile Exception? _fatalError;
 
         private readonly TaskCompletionSource<bool> _synAckTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -33,14 +35,14 @@ namespace ProxyMapService.Proxy.WireGuard
         private byte[] _currentChunk = Array.Empty<byte>();
         private int _currentChunkOffset;
 
-        // Structures for reliable delivery (RTO) and reordering (Out-of-Order)
+        // Structures for reliable delivery (RTO) and reordering (Out-of-Order).
         private readonly object _syncLock = new();
         private readonly LinkedList<UnackedSegment> _unackedSegments = new();
         private readonly SortedDictionary<uint, byte[]> _outOfOrderBuffer = new();
         private readonly CancellationTokenSource _streamCts = new();
         private readonly Task _retransmitTask;
 
-        // TCP flags
+        // TCP flags.
         private const byte FIN = 0x01, SYN = 0x02, RST = 0x04, PSH = 0x08, ACK = 0x10;
 
         internal WireGuardTcpStream(WireGuardNetworkStack stack, IPAddress localIp, TcpConnectionKey key)
@@ -83,10 +85,12 @@ namespace ProxyMapService.Proxy.WireGuard
 
         internal void OnTcpSegmentReceived(byte[] tcpSegment)
         {
+            if (tcpSegment.Length < 20) return;
+
             uint seq = BinaryPrimitives.ReadUInt32BigEndian(tcpSegment.AsSpan(4, 4));
             uint ack = BinaryPrimitives.ReadUInt32BigEndian(tcpSegment.AsSpan(8, 4));
             int tcpHeaderLen = (tcpSegment[12] >> 4) * 4;
-            if (tcpSegment.Length < tcpHeaderLen) return;
+            if (tcpHeaderLen < 20 || tcpSegment.Length < tcpHeaderLen) return;
 
             byte flags = tcpSegment[13];
             ReadOnlySpan<byte> payload = tcpSegment.AsSpan(tcpHeaderLen);
@@ -101,7 +105,7 @@ namespace ProxyMapService.Proxy.WireGuard
                 return;
             }
 
-            // Handle SYN-ACK during handshake
+            // Handle SYN-ACK during handshake.
             if (!_connected && (flags & (SYN | ACK)) == (SYN | ACK))
             {
                 if (ack == _seqNum)
@@ -112,7 +116,7 @@ namespace ProxyMapService.Proxy.WireGuard
                 return;
             }
 
-            // 1. Process the acknowledgment (ACK) of our sent packets
+            // 1. Process acknowledgments (ACK) for sent segments.
             if ((flags & ACK) != 0)
             {
                 lock (_syncLock)
@@ -121,7 +125,7 @@ namespace ProxyMapService.Proxy.WireGuard
                     {
                         var seg = _unackedSegments.First.Value;
                         uint segEnd = seg.SeqNum + (uint)seg.Payload.Length;
-                        // Account for uint32 wrap-around via signed difference
+                        // Account for uint32 sequence number wrap-around via signed difference.
                         if ((int)(ack - segEnd) >= 0)
                         {
                             _unackedSegments.RemoveFirst();
@@ -134,19 +138,21 @@ namespace ProxyMapService.Proxy.WireGuard
                 }
             }
 
-            // 2. Process incoming data (including Out-of-Order and duplicates)
             bool needSendAck = false;
-            if (payload.Length > 0)
+
+            lock (_syncLock)
             {
-                lock (_syncLock)
+                // 2. Process incoming payload (in-order, out-of-order, and duplicates).
+                if (payload.Length > 0)
                 {
                     int diff = (int)(seq - _ackNum);
                     if (diff == 0)
                     {
-                        // Packet arrived strictly in order
+                        // Segment arrived strictly in order.
                         _ackNum += (uint)payload.Length;
                         _rxChannel.Writer.TryWrite(payload.ToArray());
-                        // Check whether the next packets are already sitting in the buffer
+
+                        // Drain contiguous buffered segments that are now in order.
                         while (_outOfOrderBuffer.TryGetValue(_ackNum, out var bufferedData))
                         {
                             _outOfOrderBuffer.Remove(_ackNum);
@@ -157,30 +163,43 @@ namespace ProxyMapService.Proxy.WireGuard
                     }
                     else if (diff > 0)
                     {
-                        // Packet arrived early (the previous one was lost) — buffer it
+                        // Segment arrived out of order; buffer it and send a duplicate ACK.
                         _outOfOrderBuffer.TryAdd(seq, payload.ToArray());
-                        needSendAck = true; // Send a duplicate ACK to speed up retransmission on the server
+                        needSendAck = true;
                     }
                     else
                     {
-                        // Duplicate of an already received packet (our previous ACK was lost) — repeat the ACK
+                        // Duplicate segment; repeat ACK in case the previous ACK was lost.
                         needSendAck = true;
                     }
                 }
-            }
-            // 3. Handle FIN (stream closed by the server)
-            if ((flags & FIN) != 0)
-            {
-                lock (_syncLock)
+
+                // 3. Record FIN if received, even if earlier data/out-of-order segments are still pending.
+                if ((flags & FIN) != 0)
                 {
-                    if (seq == _ackNum)
+                    int finDiff = (int)(seq - _ackNum);
+                    if (finDiff >= 0)
                     {
-                        _ackNum++;
+                        _finReceived = true;
+                        _finSeq = seq;
+                    }
+                    else
+                    {
+                        // Duplicate or already-processed FIN; acknowledge it.
                         needSendAck = true;
-                        _rxChannel.Writer.TryComplete();
                     }
                 }
+
+                // Complete the receive stream once _ackNum reaches the FIN sequence number.
+                if (_finReceived && _ackNum == _finSeq)
+                {
+                    _ackNum++;
+                    _finReceived = false;
+                    needSendAck = true;
+                    _rxChannel.Writer.TryComplete();
+                }
             }
+
             if (needSendAck)
             {
                 _ = SendTcpSegmentAsync(ACK, ReadOnlyMemory<byte>.Empty, CancellationToken.None);
@@ -213,11 +232,12 @@ namespace ProxyMapService.Proxy.WireGuard
             int offset = 0;
             while (offset < buffer.Length)
             {
-                // Limit the window of unacknowledged segments (at most 32 packets in flight)
+                // Limit the window of unacknowledged segments (at most 32 packets in flight).
                 while (GetUnackedCount() > 32)
                 {
                     if (_fatalError != null) throw _fatalError;
-                    await Task.Delay(10, ct);
+                    using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, _streamCts.Token);
+                    await Task.Delay(10, linkedCts.Token);
                 }
                 int chunkLen = Math.Min(mss, buffer.Length - offset);
                 byte[] chunkData = buffer.Slice(offset, chunkLen).ToArray();
@@ -252,7 +272,7 @@ namespace ProxyMapService.Proxy.WireGuard
                     {
                         foreach (var seg in _unackedSegments)
                         {
-                            // Retransmission timeout (RTO) = 400 ms, growing with each retry
+                            // Retransmission timeout (RTO) = 400 ms, growing linearly with retry count.
                             long rto = 400L * (seg.Retries + 1);
                             if (now - seg.LastSentTicks >= rto)
                             {
@@ -296,6 +316,7 @@ namespace ProxyMapService.Proxy.WireGuard
             int tcpLen = 20 + payload.Length;
             int totalLen = 20 + tcpLen;
             byte[] packet = new byte[totalLen];
+
             // --- IPv4 Header (20 bytes) ---
             packet[0] = 0x45;
             BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(2, 2), (ushort)totalLen);
@@ -305,6 +326,7 @@ namespace ProxyMapService.Proxy.WireGuard
             _localIp.TryWriteBytes(packet.AsSpan(12, 4), out _);
             _key.RemoteIp.TryWriteBytes(packet.AsSpan(16, 4), out _);
             BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(10, 2), ComputeChecksum(packet.AsSpan(0, 20)));
+
             // --- TCP Header (20 bytes) ---
             Span<byte> tcp = packet.AsSpan(20);
             BinaryPrimitives.WriteUInt16BigEndian(tcp.Slice(0, 2), _key.LocalPort);
@@ -315,9 +337,11 @@ namespace ProxyMapService.Proxy.WireGuard
             tcp[13] = flags;
             BinaryPrimitives.WriteUInt16BigEndian(tcp.Slice(14, 2), 65535);
             payload.Span.CopyTo(tcp.Slice(20));
+
             // --- TCP Checksum ---
             ushort tcpChecksum = ComputeTcpChecksum(packet.AsSpan(12, 4), packet.AsSpan(16, 4), tcp);
             BinaryPrimitives.WriteUInt16BigEndian(tcp.Slice(16, 2), tcpChecksum);
+
             return _stack.SendRawIpPacketAsync(packet, ct);
         }
 

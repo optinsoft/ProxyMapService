@@ -87,11 +87,11 @@ namespace ProxyMapService.Proxy.WireGuard
                     if (raw.Length < 20 || (raw[0] >> 4) != 4) continue;
 
                     ushort totalLen = BinaryPrimitives.ReadUInt16BigEndian(raw.AsSpan(2, 2));
-                    if (raw.Length < totalLen) continue;
+                    if (totalLen < 20 || raw.Length < totalLen) continue;
 
                     ReadOnlySpan<byte> ip = raw.AsSpan(0, totalLen);
                     int ipHeaderLen = (ip[0] & 0x0F) * 4;
-                    if (ip.Length < ipHeaderLen) continue;
+                    if (ipHeaderLen < 20 || ip.Length < ipHeaderLen) continue;
 
                     var srcIp = new IPAddress(ip.Slice(12, 4));
                     var dstIp = new IPAddress(ip.Slice(16, 4));
