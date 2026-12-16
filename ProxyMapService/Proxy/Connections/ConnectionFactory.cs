@@ -4,7 +4,7 @@ namespace ProxyMapService.Proxy.Connections
 {
     public static class ConnectionFactory
     {
-        public static void CreateOutgoingConnection(SessionContext context)
+        public static IOutgoingConnection CreateOutgoingConnection(SessionContext context)
         {
             var connection = new DirectTcpConnection(
                 context.DnsResolver,
@@ -12,7 +12,7 @@ namespace ProxyMapService.Proxy.Connections
                 includeIpv6: context.DnsOptions.IncludeIpv6,
                 ipv4First: context.DnsOptions.Ipv4First,
                 failurePenaltySeconds: context.DnsOptions.FailurePenaltySeconds);
-            context.OutgoingConnection = connection;
+            return connection;
         }
     }
 }

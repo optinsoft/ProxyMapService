@@ -16,20 +16,9 @@ namespace ProxyMapService.Proxy.Handlers
 
             context.ProxyCounters.SessionsCounter?.OnHostBypassed(context);
 
-            ConnectionFactory.CreateOutgoingConnection(context);
-
-            if (context.OutgoingConnection == null)
-            {
-                context.Logger.LogHostError(
-                    "OutgoingConnection is not initialized",
-                    context.Host.Hostname);
-                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context);
-                await Socks5Proto.Socks5ReplyStatus(context, Socks5Status.GeneralFailure);
-                return HandleStep.Terminate;
-            }
-
             try
             {
+                context.OutgoingConnection = ConnectionFactory.CreateOutgoingConnection(context);
                 context.OutgoingEndPoint = await context.OutgoingConnection.ResolveEndPointAsync(
                     context.Host.Hostname,
                     context.Host.Port,
