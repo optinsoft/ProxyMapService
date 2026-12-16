@@ -1,7 +1,8 @@
-﻿using ProxyMapService.Proxy.Sessions;
+﻿using ProxyMapService.Proxy.Connections;
+using ProxyMapService.Proxy.Proto;
+using ProxyMapService.Proxy.Sessions;
 using ProxyMapService.Proxy.Socks;
 using System.Net.Sockets;
-using ProxyMapService.Proxy.Proto;
 
 namespace ProxyMapService.Proxy.Handlers
 {
@@ -14,6 +15,18 @@ namespace ProxyMapService.Proxy.Handlers
             context.Bypassed = true;
 
             context.ProxyCounters.SessionsCounter?.OnHostBypassed(context);
+
+            ConnectionFactory.CreateOutgoingConnection(context);
+
+            if (context.OutgoingConnection == null)
+            {
+                context.Logger.LogHostError(
+                    "OutgoingConnection is not initialized",
+                    context.Host.Hostname);
+                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context);
+                await Socks5Proto.Socks5ReplyStatus(context, Socks5Status.GeneralFailure);
+                return HandleStep.Terminate;
+            }
 
             try
             {
@@ -73,7 +86,7 @@ namespace ProxyMapService.Proxy.Handlers
 
             context.ProxyCounters.SessionsCounter?.OnBypassConnected(context);
 
-            context.CreateOutgoingClientStream();
+            context.CreateOutgoingStream();
             if (context.OutgoingStream != null)
             {
                 context.OutgoingStream.DisconnectHandler += HandlerLogger.OnBypassServerDisconnected;

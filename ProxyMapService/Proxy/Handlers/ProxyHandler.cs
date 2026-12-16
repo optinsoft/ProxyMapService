@@ -1,4 +1,5 @@
-﻿using ProxyMapService.Proxy.Exceptions;
+﻿using ProxyMapService.Proxy.Connections;
+using ProxyMapService.Proxy.Exceptions;
 using ProxyMapService.Proxy.Network;
 using ProxyMapService.Proxy.Proto;
 using ProxyMapService.Proxy.Sessions;
@@ -35,32 +36,43 @@ namespace ProxyMapService.Proxy.Handlers
 
             bool connected = false;
 
-            try
+            ConnectionFactory.CreateOutgoingConnection(context);
+
+            if (context.OutgoingConnection == null)
             {
-                //context.OutgoingEndPoint = await HostAddress.GetIPEndPoint(context.ProxyServer.Host, context.ProxyServer.Port);
-                context.OutgoingEndPoint = await context.OutgoingConnection.ResolveEndPointAsync(
-                    context.ProxyServer.Host,
-                    context.ProxyServer.Port,
-                    context.Ct);
-                if (context.RoutingLoopDetector.IsSelfTargeting(context.OutgoingEndPoint.Address, context.OutgoingEndPoint.Port))
-                {
-                    context.Logger.LogRoutingLoopPrevented(context.OutgoingEndPoint);
-                }
-                else
-                {
-                    await context.OutgoingConnection.ConnectAsync(context.OutgoingEndPoint, context.Ct);
-                    connected = true;
-                }
+                context.Logger.LogHostError(
+                    "OutgoingConnection is not initialized",
+                    context.Host.Hostname);
             }
-            catch (Exception ex)
+            else
             {
-                if (context.OutgoingEndPoint == null)
+                try
                 {
-                    context.Logger.LogHostError(ex.Message, context.Host.Hostname);
+                    //context.OutgoingEndPoint = await HostAddress.GetIPEndPoint(context.ProxyServer.Host, context.ProxyServer.Port);
+                    context.OutgoingEndPoint = await context.OutgoingConnection.ResolveEndPointAsync(
+                        context.ProxyServer.Host,
+                        context.ProxyServer.Port,
+                        context.Ct);
+                    if (context.RoutingLoopDetector.IsSelfTargeting(context.OutgoingEndPoint.Address, context.OutgoingEndPoint.Port))
+                    {
+                        context.Logger.LogRoutingLoopPrevented(context.OutgoingEndPoint);
+                    }
+                    else
+                    {
+                        await context.OutgoingConnection.ConnectAsync(context.OutgoingEndPoint, context.Ct);
+                        connected = true;
+                    }
                 }
-                else
+                catch (Exception ex)
                 {
-                    context.Logger.LogProxyServerConnectionFailed(ex.Message, context.OutgoingEndPoint, context.ProxyServer);
+                    if (context.OutgoingEndPoint == null)
+                    {
+                        context.Logger.LogHostError(ex.Message, context.Host.Hostname);
+                    }
+                    else
+                    {
+                        context.Logger.LogProxyServerConnectionFailed(ex.Message, context.OutgoingEndPoint, context.ProxyServer);
+                    }
                 }
             }
 
@@ -92,7 +104,7 @@ namespace ProxyMapService.Proxy.Handlers
 
             context.ProxyCounters.SessionsCounter?.OnProxyConnected(context);
 
-            context.CreateOutgoingClientStream();
+            context.CreateOutgoingStream();
             if (context.OutgoingStream != null)
             {
                 context.OutgoingStream.DisconnectHandler += HandlerLogger.OnProxyServerDisconnected;

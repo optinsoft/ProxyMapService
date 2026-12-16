@@ -11,6 +11,7 @@ namespace ProxyMapService.Proxy.Connections
         private readonly IDnsProvider _dnsProvider;
         private readonly bool _includeIpv6;
         private readonly bool _ipv4First;
+        private readonly TimeSpan _failurePenalty;
 
         private DnsCacheEntry? _lastDnsEntry;
         private IPAddress? _lastResolvedIp;
@@ -18,12 +19,13 @@ namespace ProxyMapService.Proxy.Connections
         public bool Connected => _client.Connected;
 
         public DirectTcpConnection(SmartDnsResolver dnsResolver, IDnsProvider dnsProvider, 
-            bool includeIpv6 = true, bool ipv4First = true)
+            bool includeIpv6 = true, bool ipv4First = true, int failurePenaltySeconds = 60)
         {
             _dnsResolver = dnsResolver;
             _dnsProvider = dnsProvider;
             _includeIpv6 = includeIpv6;
             _ipv4First = ipv4First;
+            _failurePenalty = TimeSpan.FromSeconds(failurePenaltySeconds);
         }
 
         public async ValueTask<IPEndPoint> ResolveEndPointAsync(string hostname, int port, CancellationToken ct = default)
@@ -47,7 +49,7 @@ namespace ProxyMapService.Proxy.Connections
             {
                 if (_lastDnsEntry != null && remoteEndPoint.Address.Equals(_lastResolvedIp))
                 {
-                    _lastDnsEntry.ReportFailure(_lastResolvedIp);
+                    _lastDnsEntry.ReportFailure(_lastResolvedIp, _failurePenalty);
                 }
                 throw;
             }

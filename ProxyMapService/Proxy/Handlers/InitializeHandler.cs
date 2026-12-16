@@ -15,11 +15,8 @@ namespace ProxyMapService.Proxy.Handlers
         {
             try
             {
-                context.CreateIncomingClientStream();
-                if (context.IncomingStream != null)
-                {
-                    context.IncomingStream.DisconnectHandler += HandlerLogger.OnClientDisconnected;
-                }
+                context.CreateIncomingStream();
+                context.IncomingStream?.DisconnectHandler += HandlerLogger.OnClientDisconnected;
 
                 if (context.Mapping.Listen.Mode == ModeEnum.Reverse)
                 {

@@ -48,7 +48,7 @@ namespace ProxyMapService.Proxy.Handlers
                 context.SessionManager.PopulateContext(context);
             }
 
-            switch (context.Action.ActionValue)
+            switch (context.HostAction?.ActionValue)
             {
                 case SessionActionEnum.Bypass:
                     if (reverseProxy == null || string.IsNullOrEmpty(reverseProxy.Target.Host))

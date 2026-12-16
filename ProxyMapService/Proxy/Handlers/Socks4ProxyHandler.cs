@@ -20,16 +20,26 @@ namespace ProxyMapService.Proxy.Handlers
 
             System.Net.IPEndPoint? hostEndPoint = null;
 
-            try
+            if (context.OutgoingConnection == null)
             {
-                hostEndPoint = await context.OutgoingConnection.ResolveEndPointAsync(
-                    context.Host.Hostname,
-                    context.Host.Port,
-                    context.Ct);
+                context.Logger.LogHostError(
+                    "OutgoingConnection is not initialized",
+                    context.Host.Hostname);
             }
-            catch (Exception ex)
+            else
             {
-                context.Logger.LogHostError(ex.Message, context.Host.Hostname);
+
+                try
+                {
+                    hostEndPoint = await context.OutgoingConnection.ResolveEndPointAsync(
+                        context.Host.Hostname,
+                        context.Host.Port,
+                        context.Ct);
+                }
+                catch (Exception ex)
+                {
+                    context.Logger.LogHostError(ex.Message, context.Host.Hostname);
+                }
             }
 
             if (hostEndPoint != null)

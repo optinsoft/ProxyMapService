@@ -15,6 +15,8 @@ namespace ProxyMapService.Proxy.DnsResolver
         private int _roundRobinIndex = -1;
         public DateTime ExpiresAt { get; }
 
+        public TimeSpan DefaultPenalty { get; set; } = TimeSpan.FromSeconds(60);
+
         public DnsCacheEntry(IEnumerable<IPAddress> addresses, DateTime expiresAt)
         {
             _items = addresses.Select(ip => new IpState { Address = ip }).ToArray();
@@ -82,7 +84,7 @@ namespace ProxyMapService.Proxy.DnsResolver
         /// </summary>
         public void ReportFailure(IPAddress ip, TimeSpan? penalty = null)
         {
-            long until = Environment.TickCount64 + (long)(penalty ?? TimeSpan.FromSeconds(60)).TotalMilliseconds;
+            long until = Environment.TickCount64 + (long)(penalty ?? DefaultPenalty).TotalMilliseconds;
             foreach (var item in _items)
             {
                 if (item.Address.Equals(ip))

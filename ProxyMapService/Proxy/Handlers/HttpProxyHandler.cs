@@ -37,18 +37,28 @@ namespace ProxyMapService.Proxy.Handlers
 
             if (http.HTTPVerb == "CONNECT" && context.ProxyServer?.ResolveIP == true)
             {
-                try
-                {
-                    System.Net.IPEndPoint hostEndPoint = await context.OutgoingConnection.ResolveEndPointAsync(
-                        context.Host.Hostname,
-                        context.Host.Port,
-                        context.Ct);
-                    requestFirstLine = $"{http.HTTPVerb} {hostEndPoint.Address}:{hostEndPoint.Port} {http.HTTPProtocol}";
-                }
-                catch (Exception ex)
+                if (context.OutgoingConnection == null)
                 {
                     hostError = true;
-                    context.Logger.LogHostError(ex.Message, context.Host.Hostname);
+                    context.Logger.LogHostError(
+                        "OutgoingConnection is not initialized",
+                        context.Host.Hostname);
+                }
+                else
+                {
+                    try
+                    {
+                        System.Net.IPEndPoint hostEndPoint = await context.OutgoingConnection.ResolveEndPointAsync(
+                            context.Host.Hostname,
+                            context.Host.Port,
+                            context.Ct);
+                        requestFirstLine = $"{http.HTTPVerb} {hostEndPoint.Address}:{hostEndPoint.Port} {http.HTTPProtocol}";
+                    }
+                    catch (Exception ex)
+                    {
+                        hostError = true;
+                        context.Logger.LogHostError(ex.Message, context.Host.Hostname);
+                    }
                 }
             }
 

@@ -16,7 +16,6 @@ using ProxyMapService.Proxy.Tls;
 using System.Collections.Concurrent;
 using System.Net.Security;
 using System.Net.Sockets;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using HttpRequestHeader = ProxyMapService.Proxy.Headers.HttpRequestHeader;
 using HttpResponseHeader = ProxyMapService.Proxy.Headers.HttpResponseHeader;
@@ -32,19 +31,20 @@ namespace ProxyMapService.Proxy.Sessions
         private int _lastRequestNum = 0;
         private int _lastResponseNum = 0;
         private IOutgoingConnection? _outgoingConnection;
+        private CountingStream? _incomingStream;
+        private CountingStream? _outgoingStream;
 
         public System.Net.IPEndPoint InboundEndpoint { get; private set; }
         public TcpClient IncomingClient { get; private set; }
-        public IOutgoingConnection OutgoingConnection 
+        public IOutgoingConnection? OutgoingConnection 
         {
-            get
+            get => _outgoingConnection;
+            set
             {
-                _outgoingConnection ??= new DirectTcpConnection(
-                        DnsResolver,
-                        DnsProvider,
-                        includeIpv6: DnsOptions.IncludeIpv6,
-                        ipv4First: DnsOptions.Ipv4First);
-                return _outgoingConnection;
+                if (_outgoingConnection == value) 
+                    return;
+                DisposeOutgoingConnection();
+                _outgoingConnection = value;
             }
         }
         public ProxyMapping Mapping { get; private set; }
@@ -113,8 +113,28 @@ namespace ProxyMapService.Proxy.Sessions
         public ReadHeaderStream IncomingHeaderStream { get; private set; }
         public ReadHeaderStream OutgoingHeaderStream { get; private set; }
 
-        public CountingStream? IncomingStream { get; set; }
-        public CountingStream? OutgoingStream { get; set; }
+        public CountingStream? IncomingStream 
+        { 
+            get => _incomingStream; 
+            set
+            {
+                if (_incomingStream == value)
+                    return;
+                DisposeIncomingStream();
+                _incomingStream = value;
+            } 
+        }
+        public CountingStream? OutgoingStream 
+        {
+            get => _outgoingStream;
+            set
+            {
+                if (_outgoingStream == value) 
+                    return;
+                DisposeOutgoingStream();
+                _outgoingStream = value;
+            }
+        }
 
         public System.Net.EndPoint? IncomingEndPoint { get; set; }
         public System.Net.IPEndPoint? OutgoingEndPoint { get; set; }
@@ -226,10 +246,7 @@ namespace ProxyMapService.Proxy.Sessions
             {
                 if (_responseHeader == value) return;
                 _responseHeader = value;
-                if (_responseHeader != null)
-                {
-                    _responseHeader.ResponseNum = Interlocked.Increment(ref _lastResponseNum);
-                }
+                _responseHeader?.ResponseNum = Interlocked.Increment(ref _lastResponseNum);
             }
         }
         public IHttpBodyTracker? RequestBodyTracker { get; set; }
@@ -372,18 +389,21 @@ namespace ProxyMapService.Proxy.Sessions
             _requestCacheRules = [];
         }
 
-        public void CreateIncomingClientStream()
+        public void CreateIncomingStream()
         {
-            IncomingStream = new CountingStream(IncomingClient.GetStream(), this,
+            var stream = new CountingStream(IncomingClient.GetStream(), this,
                 ProxyCounters.IncomingReadCounter, ProxyCounters.IncomingSendCounter,
                 RequestTunnelState.TunnelId, ResponseTunnelState.TunnelId);
+            IncomingStream = stream;
         }
 
-        public void CreateOutgoingClientStream()
+        public void CreateOutgoingStream()
         {
-            OutgoingStream = new CountingStream(OutgoingConnection.GetStream(), this,
+            if (OutgoingConnection == null) return;
+            var stream = new CountingStream(OutgoingConnection.GetStream(), this,
                 ProxyCounters.OutgoingReadCounter, ProxyCounters.OutgoingSendCounter,
                 ResponseTunnelState.TunnelId, RequestTunnelState.TunnelId);
+            OutgoingStream = stream;
         }
 
         public void CreateResponseCacheFileStream()
@@ -401,28 +421,6 @@ namespace ProxyMapService.Proxy.Sessions
             }
         }
 
-        public void DisposeIncomingClientStream()
-        {
-            if (IncomingStream != null)
-            {
-                using (IncomingStream)
-                {
-                }
-                IncomingStream = null;
-            }
-        }
-
-        public void DisposeOutgoingClientStream()
-        {
-            if (OutgoingStream != null)
-            {
-                using (OutgoingStream)
-                {
-                }
-                OutgoingStream = null;
-            }
-        }
-
         public void DisposeOutgoingConnection()
         {
             if (_outgoingConnection != null)
@@ -431,6 +429,28 @@ namespace ProxyMapService.Proxy.Sessions
                 {
                 }
                 _outgoingConnection = null;
+            }
+        }
+
+        public void DisposeIncomingStream()
+        {
+            if (_incomingStream != null)
+            {
+                using (_incomingStream)
+                {
+                }
+                _incomingStream = null;
+            }
+        }
+
+        public void DisposeOutgoingStream()
+        {
+            if (_outgoingStream != null)
+            {
+                using (_outgoingStream)
+                {
+                }
+                _outgoingStream = null;
             }
         }
 
@@ -477,8 +497,8 @@ namespace ProxyMapService.Proxy.Sessions
         {
             if (disposing)
             {
-                DisposeIncomingClientStream();
-                DisposeOutgoingClientStream();
+                DisposeIncomingStream();
+                DisposeOutgoingStream();
                 DisposeOutgoingConnection();
                 IncomingHeaderStream.Dispose();
                 OutgoingHeaderStream.Dispose();

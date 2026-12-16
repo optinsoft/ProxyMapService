@@ -63,17 +63,28 @@ namespace ProxyMapService.Proxy.Handlers
 
                 if (context.ProxyServer?.ResolveIP == true)
                 {
-                    try
+                    if (context.OutgoingConnection == null)
                     {
-                        hostEndPoint = await context.OutgoingConnection.ResolveEndPointAsync(
-                            context.Host.Hostname,
-                            context.Host.Port,
-                            context.Ct);
+                        status = Socks5Status.GeneralFailure;
+                        context.Logger.LogHostError(
+                            "OutgoingConnection is not initialized",
+                            context.Host.Hostname);
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        status = Socks5Status.HostUnreachable;
-                        context.Logger.LogHostError(ex.Message, context.Host.Hostname);
+
+                        try
+                        {
+                            hostEndPoint = await context.OutgoingConnection.ResolveEndPointAsync(
+                                context.Host.Hostname,
+                                context.Host.Port,
+                                context.Ct);
+                        }
+                        catch (Exception ex)
+                        {
+                            status = Socks5Status.HostUnreachable;
+                            context.Logger.LogHostError(ex.Message, context.Host.Hostname);
+                        }
                     }
                 }
 
