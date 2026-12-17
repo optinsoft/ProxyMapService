@@ -119,7 +119,15 @@ namespace ProxyMapService.Proxy.WireGuard
                 {
                     HandleIpPacket(raw);
                 }
-                catch { /* Ignore individual malformed packets. */ }
+                catch (Exception ex)
+                {
+                    // FIX: a processing exception must never be fully silent. If packets of a particular connection keep
+                    // failing here, the peer's ACKs are silently eaten and the stream stalls until the RTO gives up —
+                    // an exact match for the "did not acknowledge" fatals with a per-stream black hole. Throttled so a
+                    // burst of bad packets does not flood the log.
+                    _log.ErrorThrottled("handlePacketFailed", 5_000,
+                        $"Processing of an inbound IP packet failed, the packet was dropped: {ex.GetType().Name}: {ex.Message}");
+                }
             }
         }
 

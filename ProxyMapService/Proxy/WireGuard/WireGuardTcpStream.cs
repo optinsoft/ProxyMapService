@@ -169,6 +169,14 @@ namespace ProxyMapService.Proxy.WireGuard
 
         internal void Abort(Exception ex) => FailStream(ex);
 
+        // Snapshot of the stream lifecycle state for diagnostics: distinguishes "the app/server is still using this
+        // stream" from "the connection was already being closed when the failure happened".
+        private string DescribeStateLocked()
+        {
+            bool eofFromPeer = _finReceived || _rxChannel.Reader.Completion.IsCompleted;
+            return $"finSent={(_finSent ? "yes" : "no")}, eofFromPeer={(eofFromPeer ? "yes" : "no")}, disposed={(_disposedFlag != 0 ? "yes" : "no")}";
+        }
+
         private void FailStream(Exception ex)
         {
             _fatalError ??= ex;
@@ -708,7 +716,7 @@ namespace ProxyMapService.Proxy.WireGuard
                                 {
                                     // The peer has kept its window closed for far too long: it is gone or wedged.
                                     fatal = new TimeoutException($"The remote peer kept its TCP receive window closed for more than {ZeroWindowGiveUpMs / 1000} seconds.");
-                                    _log.Warning($"Aborting TCP stream: {fatal.Message}");
+                                    _log.Warning($"Aborting TCP stream ({DescribeStateLocked()}): {fatal.Message}");
                                 }
                                 else
                                 {
@@ -731,7 +739,7 @@ namespace ProxyMapService.Proxy.WireGuard
                                 if (head.Retries >= MaxRetries)
                                 {
                                     fatal = new TimeoutException($"The remote peer did not acknowledge receipt of TCP packets after {MaxRetries} attempts.");
-                                    _log.Warning($"Aborting TCP stream: {fatal.Message}");
+                                    _log.Warning($"Aborting TCP stream ({DescribeStateLocked()}): {fatal.Message}");
                                 }
                                 else
                                 {
