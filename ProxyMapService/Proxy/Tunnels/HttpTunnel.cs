@@ -107,16 +107,6 @@ namespace ProxyMapService.Proxy.Tunnels
                     LogTunnelDebugError(_context.Logger, ex.GetType().Name, ex.Message);
                 }
             }
-            catch (TimeoutException ex)
-            {
-                // Expected failure mode of the outgoing stream (e.g. the WireGuard TCP fatal). Already logged by the
-                // tunnel handler as [RequestTunnel]/[ResponseTunnel] without a stack trace; do not duplicate it as a
-                // multi-line [Tunnel] error here.
-                if (_readCounter.IsLogReading)
-                {
-                    LogTunnelDebugError(_context.Logger, ex.GetType().Name, ex.Message);
-                }
-            }
             catch (Exception ex)
             {
                 LogTunnelError(_context.Logger, ex.GetType().Name, ex.Message);

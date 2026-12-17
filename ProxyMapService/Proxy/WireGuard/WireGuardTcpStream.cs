@@ -719,7 +719,9 @@ namespace ProxyMapService.Proxy.WireGuard
                                 if (now - _zeroWindowStartTicks >= ZeroWindowGiveUpMs)
                                 {
                                     // The peer has kept its window closed for far too long: it is gone or wedged.
-                                    fatal = new TimeoutException($"The remote peer kept its TCP receive window closed for more than {ZeroWindowGiveUpMs / 1000} seconds.");
+                                    fatal = new IOException(
+                                        $"The remote peer kept its TCP receive window closed for more than {ZeroWindowGiveUpMs / 1000} seconds.",
+                                        new TimeoutException("TCP zero-window probe limit reached."));
                                     _log.Warning($"Aborting TCP stream ({DescribeStateLocked()}): {fatal.Message}");
                                 }
                                 else
@@ -742,7 +744,14 @@ namespace ProxyMapService.Proxy.WireGuard
                             {
                                 if (head.Retries >= MaxRetries)
                                 {
-                                    fatal = new TimeoutException($"The remote peer did not acknowledge receipt of TCP packets after {MaxRetries} attempts.");
+                                    // Connection-level failure, not an operation timeout: the stream is dead and the
+                                    // peer is unreachable or the path is dropping packets. IOException is the Stream
+                                    // contract for this (matches the RST path and what a real TCP socket surfaces as
+                                    // ETIMEDOUT -> SocketException wrapped in IOException); the TimeoutException is
+                                    // kept as the inner reason.
+                                    fatal = new IOException(
+                                        $"The remote peer did not acknowledge receipt of TCP packets after {MaxRetries} attempts.",
+                                        new TimeoutException("TCP retransmission limit reached."));
                                     _log.Warning($"Aborting TCP stream ({DescribeStateLocked()}): {fatal.Message}");
                                 }
                                 else
