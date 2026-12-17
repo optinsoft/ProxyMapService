@@ -59,6 +59,7 @@ namespace ProxyMapService.Proxy.WireGuard
         private volatile bool _connected;
         private int _disposedFlag;
         private volatile Exception? _fatalError;
+        private long _lastPeerTrafficTicks;   // TickCount64 of the last segment received from the peer (0 = none yet)
 
         private readonly TaskCompletionSource<bool> _synAckTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly Channel<byte[]> _rxChannel = Channel.CreateUnbounded<byte[]>();
@@ -191,6 +192,8 @@ namespace ProxyMapService.Proxy.WireGuard
         internal void OnTcpSegmentReceived(byte[] tcpSegment)
         {
             if (tcpSegment.Length < 20) return;
+
+            Volatile.Write(ref _lastPeerTrafficTicks, Environment.TickCount64);
 
             uint seq = BinaryPrimitives.ReadUInt32BigEndian(tcpSegment.AsSpan(4, 4));
             uint ack = BinaryPrimitives.ReadUInt32BigEndian(tcpSegment.AsSpan(8, 4));
@@ -737,8 +740,11 @@ namespace ProxyMapService.Proxy.WireGuard
                                     // Loss-period marker: makes the *start* of a degradation window visible in the log,
                                     // so it can be correlated with rekeys or with the beginning of a heavy transfer.
                                     if (head.Retries >= MaxRetries / 2)
+                                    {
+                                        var peerSilenceMs = _lastPeerTrafficTicks == 0 ? -1 : now - Volatile.Read(ref _lastPeerTrafficTicks);
                                         _log.WarningThrottled("rto", 15_000,
-                                            $"Head segment retransmitted {head.Retries}/{MaxRetries} times (RTO {_rtoMs:F0} ms, peer window {_peerWindow} bytes, in flight {_seqNum - _sndUna} bytes) — the path is losing packets.");
+                                            $"Head segment retransmitted {head.Retries}/{MaxRetries} times (RTO {_rtoMs:F0} ms, peer window {_peerWindow} bytes, in flight {_seqNum - _sndUna} bytes, no inbound for {peerSilenceMs} ms) — the path is losing packets.");
+                                    }
                                 }
 
                                 if (fatal == null)

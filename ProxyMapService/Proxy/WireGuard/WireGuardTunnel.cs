@@ -46,6 +46,7 @@ namespace ProxyMapService.Proxy.WireGuard
         private volatile PendingHandshake? _pendingHandshake;
         private volatile CookieInfo? _cookie;
         private long _lastTimestampTicks;
+        private long _lastInboundPacketTicks;   // last time any packet arrived from the server (blackout detector)
         private readonly WireGuardLog _log;
 
         // FIX: bounded queue (tail drop, like a NIC) instead of unbounded growth with a slow consumer.
@@ -89,6 +90,7 @@ namespace ProxyMapService.Proxy.WireGuard
                 throw new PlatformNotSupportedException("ChaCha20-Poly1305 is not supported on this platform.");
 
             _log = new WireGuardLog(logger, "WG.Tunnel");
+            _lastInboundPacketTicks = Environment.TickCount64;
             _log.Debug($"Tunnel created for server {serverIp}:{serverPort} (MTU {Mtu}, rekey every {RekeyInterval.TotalSeconds}s).");
 
             // FIX: validate key material before any resource (socket) is created, so nothing leaks on bad input.
@@ -420,6 +422,8 @@ namespace ProxyMapService.Proxy.WireGuard
         {
             if (buf.Length < 4) return;
 
+            Volatile.Write(ref _lastInboundPacketTicks, Environment.TickCount64);
+
             byte msgType = buf[0];
 
             if (msgType == 2 && buf.Length == 92) // Handshake Response
@@ -546,6 +550,10 @@ namespace ProxyMapService.Proxy.WireGuard
                         var curr = _currentSession;
                         long now = Environment.TickCount64;
 
+                        var inboundSilenceMs = now - Volatile.Read(ref _lastInboundPacketTicks);
+                        if (inboundSilenceMs > 5_000)
+                            _log.WarningThrottled("inboundBlackout", 10_000,
+                                $"No inbound packets from the WireGuard server for {inboundSilenceMs / 1000} s — the UDP path is blackholed (server down, NAT rebinding or ISP UDP filtering). Outgoing packets keep being sent and will fail to be acknowledged.");
                         if (curr != null)
                         {
                             // Never let a misconfigured RekeyInterval exceed the point where the session would already be rejected.
