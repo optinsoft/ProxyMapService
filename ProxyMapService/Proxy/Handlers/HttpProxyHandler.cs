@@ -135,7 +135,7 @@ namespace ProxyMapService.Proxy.Handlers
                         return HandleStep.Tunnel;
                     }
 
-                    var responseHeaderBytes = await context.OutgoingHeaderStream.ReadHeaderBytes(context.OutgoingStream, context.Ct);
+                    var responseHeaderBytes = context.OutgoingStream != null ? await context.OutgoingHeaderStream.ReadHeaderBytes(context.OutgoingStream, context.Ct) : null;
 
                     if (responseHeaderBytes != null)
                     {

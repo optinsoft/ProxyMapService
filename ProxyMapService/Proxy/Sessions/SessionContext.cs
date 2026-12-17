@@ -392,12 +392,13 @@ namespace ProxyMapService.Proxy.Sessions
             _requestCacheRules = [];
         }
 
-        public void CreateIncomingStream()
+        public CountingStream CreateIncomingStream()
         {
             var stream = new CountingStream(IncomingClient.GetStream(), this,
                 ProxyCounters.IncomingReadCounter, ProxyCounters.IncomingSendCounter,
                 RequestTunnelState.TunnelId, ResponseTunnelState.TunnelId);
             IncomingStream = stream;
+            return stream;
         }
 
         public void CreateOutgoingStream()

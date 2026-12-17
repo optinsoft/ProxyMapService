@@ -1,12 +1,15 @@
-﻿using Newtonsoft.Json.Linq;
-using ProxyMapService.Proxy.Counters;
+﻿using ProxyMapService.Proxy.Counters;
 using ProxyMapService.Proxy.Http;
-using ProxyMapService.Proxy.Sessions;
-using System.Text;
 
 namespace ProxyMapService.Proxy.Headers
 {
     public enum ProtocolTypeEnum { Http, Socks4, Socks5, Unknown };
+
+    public class UnknownProtocolException(byte firstByte)
+        : Exception($"Unknown protocol. First byte: 0x{firstByte:X2}")
+    {
+        public byte FirstByte { get; } = firstByte;
+    }
 
     public class ReadHeaderStream : IDisposable
     {
@@ -35,9 +38,8 @@ namespace ProxyMapService.Proxy.Headers
             get { return _delimiterCounter; } 
         }
 
-        public async Task<byte[]?> ReadHeaderBytes(CountingStream? client, CancellationToken ct)
+        public async Task<byte[]?> ReadHeaderBytes(CountingStream client, CancellationToken ct)
         {
-            if (client == null) return null;
             client.PauseReadCount();
             try
             {
@@ -50,7 +52,7 @@ namespace ProxyMapService.Proxy.Headers
                     ProtocolTypeEnum.Http => await ReadHttpHeaderBytes(client, ct),
                     ProtocolTypeEnum.Socks4 => await ReadSocks4HeaderBytes(client, ct),
                     ProtocolTypeEnum.Socks5 => await ReadSocks5HeaderBytes(client, ct),
-                    _ => null,
+                    _ => throw new UnknownProtocolException(_readBuffer[0]),
                 };
             }
             finally
@@ -93,7 +95,15 @@ namespace ProxyMapService.Proxy.Headers
 
             if (_protocolType == ProtocolTypeEnum.Http)
             {
-                _delimiterCounter = byteValue == Delimiter[_delimiterCounter] ? _delimiterCounter + 1 : 0;
+                //bugfix: \r\n\r\r\n\r\n
+                if (byteValue == Delimiter[_delimiterCounter])
+                {
+                    _delimiterCounter++;
+                }
+                else
+                {
+                    _delimiterCounter = byteValue == Delimiter[0] ? 1 : 0;
+                }
             }
 
             _bufferPos += bytesRead;
@@ -104,10 +114,6 @@ namespace ProxyMapService.Proxy.Headers
 
         private async Task<byte[]?> ReadHttpHeaderBytes(CountingStream client, CancellationToken ct)
         {
-            if (_protocolType != ProtocolTypeEnum.Http)
-            { 
-                return null;
-            }
             while (_delimiterCounter < Delimiter.Length)
             {
                 if (await ReadByte(client, ct) == null)

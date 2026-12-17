@@ -56,10 +56,7 @@ namespace ProxyMapService.Proxy.Handlers
             context.ProxyCounters.SessionsCounter?.OnBypassConnected(context);
 
             context.CreateOutgoingStream();
-            if (context.OutgoingStream != null)
-            {
-                context.OutgoingStream.DisconnectHandler += HandlerLogger.OnBypassServerDisconnected;
-            }
+            context.OutgoingStream?.DisconnectHandler += HandlerLogger.OnBypassServerDisconnected;
 
             await Socks4Proto.Socks4ReplyCommand(context, Socks4Command.RequestGranted);
 

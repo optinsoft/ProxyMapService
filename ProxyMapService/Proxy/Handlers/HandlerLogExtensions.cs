@@ -372,8 +372,8 @@ namespace ProxyMapService.Proxy.Handlers
         [LoggerMessage(
             EventId = 1270,
             Level = LogLevel.Warning,
-            Message = "Unknown protocol")]
-        public static partial void LogUnknownProtocol(this ILogger logger);
+            Message = "Unknown protocol. First byte: 0x{FirstByte:X2}")]
+        public static partial void LogUnknownProtocol(this ILogger logger, byte firstByte);
 
         [LoggerMessage(
             EventId = 1271,

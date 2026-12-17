@@ -1,4 +1,5 @@
 ﻿using ProxyMapService.Proxy.Configurations;
+using ProxyMapService.Proxy.Counters;
 using ProxyMapService.Proxy.Headers;
 using ProxyMapService.Proxy.Network;
 using ProxyMapService.Proxy.Proto;
@@ -15,15 +16,15 @@ namespace ProxyMapService.Proxy.Handlers
         {
             try
             {
-                context.CreateIncomingStream();
-                context.IncomingStream?.DisconnectHandler += HandlerLogger.OnClientDisconnected;
+                var incomingStream = context.CreateIncomingStream();
+                incomingStream.DisconnectHandler += HandlerLogger.OnClientDisconnected;
 
                 if (context.Mapping.Listen.Mode == ModeEnum.Reverse)
                 {
-                    return await RunReverse(context);
+                    return await RunReverse(context, incomingStream);
                 }
 
-                var requestHeaderBytes = await context.IncomingHeaderStream.ReadHeaderBytes(context.IncomingStream, context.Ct);
+                var requestHeaderBytes = await context.IncomingHeaderStream.ReadHeaderBytes(incomingStream, context.Ct);
                 switch (context.IncomingHeaderStream.ProtocolType)
                 {
                     case ProtocolTypeEnum.Http:
@@ -77,9 +78,16 @@ namespace ProxyMapService.Proxy.Handlers
                         context.Socks5 = new Socks5Header(requestHeaderBytes);
                         return HandleStep.Socks5Initialized;
                     default:
-                        context.Logger.LogUnknownProtocol();
+                        if (requestHeaderBytes != null)
+                        {
+                            context.Logger.LogUnknownProtocol(requestHeaderBytes[0]);
+                        }
                         break;
                 }
+            }
+            catch (UnknownProtocolException ex)
+            {
+                context.Logger.LogUnknownProtocol(ex.FirstByte);
             }
             catch (Exception)
             {
@@ -98,7 +106,7 @@ namespace ProxyMapService.Proxy.Handlers
         /// only an HTTP request is actually read and parsed, because the HTTP handlers re-send
         /// the (rewritten) request themselves before tunneling.
         /// </summary>
-        private async Task<HandleStep> RunReverse(SessionContext context)
+        private async Task<HandleStep> RunReverse(SessionContext context, CountingStream incomingStream)
         {
             try
             {
@@ -109,7 +117,7 @@ namespace ProxyMapService.Proxy.Handlers
                 {
                     SslMode.Yes => true,
                     SslMode.No => false,
-                    _ => await context.IncomingStream!.PeekTlsRecordAsync(context.Ct) != null
+                    _ => await incomingStream.PeekTlsRecordAsync(context.Ct) != null
                 };
                 if (isTls)
                 {
@@ -121,7 +129,7 @@ namespace ProxyMapService.Proxy.Handlers
                 // SOCKS/proxy traffic for something else — in reverse mode everything
                 // that does not parse as HTTP is simply terminated.
                 context.IncomingHeaderStream.ProtocolType = ProtocolTypeEnum.Http;
-                var requestHeaderBytes = await context.IncomingHeaderStream.ReadHeaderBytes(context.IncomingStream, context.Ct);
+                var requestHeaderBytes = await context.IncomingHeaderStream.ReadHeaderBytes(incomingStream, context.Ct);
                 if (requestHeaderBytes == null)
                 {
                     context.Logger.LogReadHeaderFailed("HTTP (reverse)");

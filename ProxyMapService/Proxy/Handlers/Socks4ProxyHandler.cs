@@ -69,7 +69,7 @@ namespace ProxyMapService.Proxy.Handlers
                 var socks4ConnectBytes = Socks4Header.GetConnectRequestBytes(hostEndPoint, userId);
                 await Socks4Proto.SendSocks4Request(context, socks4ConnectBytes);
 
-                var responseHeaderBytes = await context.OutgoingHeaderStream.ReadHeaderBytes(context.OutgoingStream, context.Ct);
+                var responseHeaderBytes = context.OutgoingStream != null ? await context.OutgoingHeaderStream.ReadHeaderBytes(context.OutgoingStream, context.Ct) : null;
 
                 var responseSocks4 = responseHeaderBytes != null ? new Socks4Header(responseHeaderBytes): null;
 
