@@ -507,7 +507,11 @@ namespace ProxyMapService.Proxy.WireGuard
 
                 if (plaintext.Length > 0) // Ignore empty keepalive packets.
                 {
-                    _incomingIpPackets.Writer.TryWrite(plaintext);
+                    if (!_incomingIpPackets.Writer.TryWrite(plaintext))
+                    {
+                        _log.WarningThrottled("inboundOverflow", 10_000,
+                            "Inbound IP packet queue overflow: packet dropped (consumer too slow or burst too large). TCP inside the tunnel will retransmit, but throughput suffers.");
+                    }
                 }
             }
             else if (msgType == 1 && buf.Length == 148) // Handshake Initiation (from the server)

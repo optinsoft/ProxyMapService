@@ -731,7 +731,15 @@ namespace ProxyMapService.Proxy.WireGuard
                                     _log.Warning($"Aborting TCP stream: {fatal.Message}");
                                 }
                                 else
+                                {
                                     head.Retries++;
+
+                                    // Loss-period marker: makes the *start* of a degradation window visible in the log,
+                                    // so it can be correlated with rekeys or with the beginning of a heavy transfer.
+                                    if (head.Retries >= MaxRetries / 2)
+                                        _log.WarningThrottled("rto", 15_000,
+                                            $"Head segment retransmitted {head.Retries}/{MaxRetries} times (RTO {_rtoMs:F0} ms, peer window {_peerWindow} bytes, in flight {_seqNum - _sndUna} bytes) — the path is losing packets.");
+                                }
 
                                 if (fatal == null)
                                 {
