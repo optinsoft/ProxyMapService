@@ -92,7 +92,8 @@ namespace ProxyMapService.Proxy.WireGuard
                     tunnelLogger
                 );
 
-                _logger?.LogInformation("[WireGuard[{TunnelName}]] Initializing tunnel to {ServerIp}:{ServerPort}.", tunnelName, serverIp, serverPort);
+                if (WireGuardLogging.Enabled)
+                    _logger?.LogInformation("[WireGuard[{TunnelName}]] Initializing tunnel to {ServerIp}:{ServerPort}.", tunnelName, serverIp, serverPort);
 
                 try
                 {

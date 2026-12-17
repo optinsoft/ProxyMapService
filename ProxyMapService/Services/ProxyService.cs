@@ -218,6 +218,7 @@ namespace ProxyMapService.Services
             HandlerLogExtensions.ProtocolSwitchLogEnabled = detailedLogging.GetValue<bool>("LogProtocolSwitch", false);
             HandlerLogExtensions.ResponseSourceLogEnabled = detailedLogging.GetValue<bool>("LogResponseSource", false);
             HandlerLogExtensions.ClientUserAgentLogEnabled = detailedLogging.GetValue<bool>("LogClientUserAgent", false);
+            WireGuardLogging.Enabled = detailedLogging.GetValue<bool>("LogWireGuard", false);
 
             var clientHelloPeekTimeoutMs = _configuration.GetSection("TlsDetection")?.GetValue<int?>("ClientHelloPeekTimeoutMs") ?? 500;
             if (clientHelloPeekTimeoutMs > 0)

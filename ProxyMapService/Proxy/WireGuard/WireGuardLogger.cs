@@ -24,6 +24,16 @@ namespace ProxyMapService.Proxy.WireGuard
     }
 
     /// <summary>
+    /// Global switch for WireGuard diagnostic logging (DetailedLogging:LogWireGuard, off by default).
+    /// Owned by the WireGuard namespace and set by the host at startup, like other DetailedLogging flags.
+    /// Checked at emit time, so toggling applies instantly without recreating tunnels.
+    /// </summary>
+    public static class WireGuardLogging
+    {
+        public static volatile bool Enabled;
+    }
+
+    /// <summary>
     /// Convenience wrapper bound to one component ("source" tag), so component code can call
     /// _log.Debug(...) without null checks, and emit repeated diagnostics (e.g. per-packet drops)
     /// through simple time-based throttling instead of flooding the log.
@@ -85,6 +95,9 @@ namespace ProxyMapService.Proxy.WireGuard
         }
 
         private void Log(WireGuardLogLevel level, string message)
-            => _sink?.Log(level, $"{_source}: {message}");
+        {
+            if (!WireGuardLogging.Enabled) return;
+            _sink?.Log(level, $"{_source}: {message}");
+        }
     }
 }
