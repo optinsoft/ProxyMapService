@@ -79,6 +79,9 @@ namespace ProxyMapService.Proxy.WireGuard
         /// </summary>
         public int Mtu { get; set; } = 1420;
 
+        // Buffer size for the single UDP socket carrying the whole tunnel (see ctor comment).
+        private const int UdpSocketBufferSize = 8 << 20;
+
         // Successful handshake counter and event for logging.
         public int HandshakeCount => _handshakeCount;
         private int _handshakeCount;
@@ -109,6 +112,22 @@ namespace ProxyMapService.Proxy.WireGuard
             _udp = new UdpClient(endpoint.AddressFamily);
             try
             {
+                // FIX: enlarge the UDP socket buffers. The whole tunnel (bulk video data, TCP ACKs, handshakes) flows
+                // through this single socket, and the default buffers are tiny: Windows gives UDP ~64 KB (~43 packets
+                // of 1420 B). During a heavy download any hiccup in the single receive loop then makes the kernel
+                // silently drop packets — including small ACK/handshake packets of unrelated connections, which is
+                // exactly the "our segments are never acknowledged" pattern. 8 MB absorbs long scheduling bursts.
+                try
+                {
+                    _udp.Client.ReceiveBufferSize = UdpSocketBufferSize;
+                    _udp.Client.SendBufferSize = UdpSocketBufferSize;
+                    _log.Debug($"UDP socket buffers set to {UdpSocketBufferSize >> 20} MiB.");
+                }
+                catch (SocketException ex)
+                {
+                    _log.Warning($"Could not enlarge UDP socket buffers: {ex.Message}.");
+                }
+
                 // FIX: on Windows an ICMP "port unreachable" otherwise surfaces as SocketException(ConnectionReset) from ReceiveAsync.
                 if (OperatingSystem.IsWindows())
                 {
