@@ -43,6 +43,7 @@ namespace ProxyMapService.Proxy.WireGuard
         private double _rtoMs = InitialRtoMs;
         private volatile bool _writerWaiting;
         private long _lastProbeTicks;
+        private long _zeroWindowStartTicks;   // when the current zero-window stall began (0 = not stalled)
         private TaskCompletionSource _sendSignal = NewSignal();
 
         // --- Receive state ---
@@ -82,6 +83,8 @@ namespace ProxyMapService.Proxy.WireGuard
         private const double InitialRtoMs = 1000;
         private const double MinRtoMs = 250;
         private const double MaxRtoMs = 10_000;
+        private const int ZeroWindowProbeMs = 1000;      // RFC 793 persist timer: probe interval while the peer window is closed
+        private const long ZeroWindowGiveUpMs = 300_000; // give up after 5 minutes of a persistently closed peer window
         private static readonly TimeSpan CloseDrainTimeout = TimeSpan.FromSeconds(10);
 
         internal WireGuardTcpStream(WireGuardNetworkStack stack, IPAddress localIp, TcpConnectionKey key)
@@ -406,7 +409,9 @@ namespace ProxyMapService.Proxy.WireGuard
             }
 
             // Duplicate ACK (same ack, no data, same window): after three of them retransmit the head segment (fast retransmit).
-            if (payloadLen == 0 && !windowChanged && (flags & (SYN | FIN)) == 0 && _unackedSegments.First != null)
+            // FIX: replies to zero-window probes are duplicate ACKs too; they must not trigger a fast retransmit of data the
+            // peer cannot accept anyway (its receive window is closed).
+            if (payloadLen == 0 && !windowChanged && _peerWindow != 0 && (flags & (SYN | FIN)) == 0 && _unackedSegments.First != null)
             {
                 if (++_dupAcks == 3)
                 {
@@ -668,20 +673,44 @@ namespace ProxyMapService.Proxy.WireGuard
                         long now = Environment.TickCount64;
                         var head = _unackedSegments.First?.Value;
 
-                        if (head != null)
+                        if (_peerWindow == 0 && (head != null || _writerWaiting))
                         {
+                            // FIX: RFC 793 persist timer. The old code only probed a zero window when no data was pending;
+                            // with unacked data it kept retransmitting the head segment as a de-facto probe while inflating
+                            // _rtoMs up to the cap. Now a small ACK probe is sent on a fixed interval regardless of pending
+                            // data: it never burns retries and never inflates the RTO.
+                            if (_zeroWindowStartTicks == 0)
+                                _zeroWindowStartTicks = now;
+
+                            if (now - _lastProbeTicks >= ZeroWindowProbeMs)
+                            {
+                                if (now - _zeroWindowStartTicks >= ZeroWindowGiveUpMs)
+                                {
+                                    // The peer has kept its window closed for far too long: it is gone or wedged.
+                                    fatal = new TimeoutException($"The remote peer kept its TCP receive window closed for more than {ZeroWindowGiveUpMs / 1000} seconds.");
+                                }
+                                else
+                                {
+                                    // Zero-window probe: an ACK with an old sequence number makes the peer answer
+                                    // with its current window.
+                                    _lastProbeTicks = now;
+                                    probe = true;
+                                    rSeq = _seqNum - 1;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            _zeroWindowStartTicks = 0;
+
                             // FIX: RTO is derived from measured RTT (RFC 6298) with exponential backoff, instead of a fixed
                             // 400 ms * n which caused spurious retransmits on any path slower than that.
-                            if (now - head.LastSentTicks >= _rtoMs)
+                            if (head != null && now - head.LastSentTicks >= _rtoMs)
                             {
-                                // A zero window is not a failure: keep probing with the head segment without burning retries.
-                                if (_peerWindow != 0)
-                                {
-                                    if (head.Retries >= MaxRetries)
-                                        fatal = new TimeoutException($"The remote peer did not acknowledge receipt of TCP packets after {MaxRetries} attempts.");
-                                    else
-                                        head.Retries++;
-                                }
+                                if (head.Retries >= MaxRetries)
+                                    fatal = new TimeoutException($"The remote peer did not acknowledge receipt of TCP packets after {MaxRetries} attempts.");
+                                else
+                                    head.Retries++;
 
                                 if (fatal == null)
                                 {
@@ -700,13 +729,6 @@ namespace ProxyMapService.Proxy.WireGuard
                                     rPayload = head.Payload;
                                 }
                             }
-                        }
-                        else if (_peerWindow == 0 && _writerWaiting && now - _lastProbeTicks >= 1000)
-                        {
-                            // Zero-window probe: an ACK with an old sequence number makes the peer answer with its current window.
-                            _lastProbeTicks = now;
-                            probe = true;
-                            rSeq = _seqNum - 1;
                         }
                     }
 
