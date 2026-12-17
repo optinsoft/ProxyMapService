@@ -5,29 +5,57 @@ using System.Threading.Channels;
 namespace ProxyMapService.Proxy.WireGuard
 {
     /// <summary>
-    /// TCP stream implementation with retransmission of lost segments (RTO) and out-of-order packet reassembly.
+    /// TCP stream implementation with retransmission (RTT-based RTO, fast retransmit), simple congestion control,
+    /// flow control in both directions, window scaling, out-of-order reassembly and a graceful close.
     /// </summary>
     public class WireGuardTcpStream : Stream
     {
         private sealed class UnackedSegment
         {
-            public required uint SeqNum { get; init; }
+            public required uint SeqNum { get; set; }              // settable: a partial ACK trims the head segment
             public required byte Flags { get; init; }
-            public required byte[] Payload { get; init; }
+            public required byte[] Payload { get; set; }
+            public long SentTicks { get; init; }                   // first transmission (for RTT sampling)
             public long LastSentTicks { get; set; }
             public int Retries { get; set; }
+            public bool Retransmitted { get; set; }                // Karn's algorithm: no RTT sample from retransmitted segments
+
+            // Sequence space consumed by this segment (a FIN consumes one).
+            public uint SeqLength => (uint)Payload.Length + ((Flags & FIN) != 0 ? 1u : 0u);
         }
 
         private readonly WireGuardNetworkStack _stack;
         private readonly IPAddress _localIp;
         private readonly TcpConnectionKey _key;
 
-        private uint _seqNum;
-        private uint _ackNum;
-        private bool _connected;
-        private bool _disposed;
+        // --- Send state ---
+        private uint _seqNum;          // SND.NXT
+        private uint _sndUna;          // SND.UNA
+        private bool _finSent;
+        private uint _peerWindow = 65535;   // peer's advertised window in bytes (already scaled)
+        private int _sndShift;              // peer's window scale
+        private int _mss = DefaultMss;
+        private long _cwnd;
+        private long _ssthresh = long.MaxValue / 4;
+        private int _dupAcks;
+        private double _srtt = -1;
+        private double _rttvar;
+        private double _rtoMs = InitialRtoMs;
+        private volatile bool _writerWaiting;
+        private long _lastProbeTicks;
+        private TaskCompletionSource _sendSignal = NewSignal();
+
+        // --- Receive state ---
+        private uint _ackNum;          // RCV.NXT
         private bool _finReceived;
         private uint _finSeq;
+        private int _rcvShift;
+        private int _rxBuffered;       // bytes delivered to _rxChannel but not yet read by the application
+        private int _oooBytes;         // bytes held in the out-of-order buffer
+        private int _lastAdvWindow;    // last window (bytes) we advertised, for window-update decisions
+
+        private volatile bool _connected;
+        private int _disposedFlag;
         private volatile Exception? _fatalError;
 
         private readonly TaskCompletionSource<bool> _synAckTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -38,12 +66,23 @@ namespace ProxyMapService.Proxy.WireGuard
         // Structures for reliable delivery (RTO) and reordering (Out-of-Order).
         private readonly object _syncLock = new();
         private readonly LinkedList<UnackedSegment> _unackedSegments = new();
-        private readonly SortedDictionary<uint, byte[]> _outOfOrderBuffer = new();
+        // Wrap-around safe ordering (valid because all keys lie within one receive window of each other).
+        private readonly SortedDictionary<uint, byte[]> _outOfOrder = new(Comparer<uint>.Create((a, b) => (int)(a - b)));
         private readonly CancellationTokenSource _streamCts = new();
         private readonly Task _retransmitTask;
 
         // TCP flags.
         private const byte FIN = 0x01, SYN = 0x02, RST = 0x04, PSH = 0x08, ACK = 0x10;
+
+        private const int DefaultMss = 1360;
+        private const int RecvBufferLimit = 1 << 20;     // 1 MiB of receive buffering per connection
+        private const int RcvWindowShift = 4;            // 65535 << 4 ~= RecvBufferLimit
+        private const long MaxCwnd = 8L << 20;
+        private const int MaxRetries = 8;
+        private const double InitialRtoMs = 1000;
+        private const double MinRtoMs = 250;
+        private const double MaxRtoMs = 10_000;
+        private static readonly TimeSpan CloseDrainTimeout = TimeSpan.FromSeconds(10);
 
         internal WireGuardTcpStream(WireGuardNetworkStack stack, IPAddress localIp, TcpConnectionKey key)
         {
@@ -51,36 +90,97 @@ namespace ProxyMapService.Proxy.WireGuard
             _localIp = localIp;
             _key = key;
             _seqNum = (uint)Random.Shared.Next(100000, int.MaxValue);
+            _cwnd = 10L * DefaultMss;
+
+            // Observe a possible failure of the handshake TCS so it never surfaces as an unobserved task exception.
+            _ = _synAckTcs.Task.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+
             _retransmitTask = Task.Run(RetransmitLoopAsync);
         }
 
+        private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         internal async Task ConnectAsync(CancellationToken ct)
         {
-            uint initialSeq = _seqNum;
-            _seqNum = initialSeq + 1;
+            uint initialSeq;
+            lock (_syncLock)
+            {
+                initialSeq = _seqNum;
+                _seqNum = initialSeq + 1;
+            }
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(6));
 
+            // FIX: the SYN now carries MSS (1360) and window-scale options. Without the MSS option peers assume 536 bytes.
+            byte[] synOptions =
+            {
+                2, 4, DefaultMss >> 8, DefaultMss & 0xFF,   // MSS
+                1,                                          // NOP
+                3, 3, RcvWindowShift                        // window scale
+            };
+
             int[] retryDelaysMs = { 500, 1000, 2000, 2500 };
 
-            for (int attempt = 0; attempt < retryDelaysMs.Length; attempt++)
+            try
             {
-                await SendTcpSegmentWithSeqAsync(SYN, initialSeq, ReadOnlyMemory<byte>.Empty, timeoutCts.Token);
-
-                var delayTask = Task.Delay(retryDelaysMs[attempt], timeoutCts.Token);
-                var completedTask = await Task.WhenAny(_synAckTcs.Task, delayTask);
-
-                if (completedTask == _synAckTcs.Task)
+                for (int attempt = 0; attempt < retryDelaysMs.Length; attempt++)
                 {
-                    await _synAckTcs.Task;
-                    await SendTcpSegmentAsync(ACK, ReadOnlyMemory<byte>.Empty, ct);
-                    _connected = true;
-                    return;
+                    long sentAt = Environment.TickCount64;
+                    await SendSegmentAsync(SYN, initialSeq, ReadOnlyMemory<byte>.Empty, synOptions, timeoutCts.Token, windowOverride: 65535);
+
+                    using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(timeoutCts.Token);
+                    var delayTask = Task.Delay(retryDelaysMs[attempt], delayCts.Token);
+                    var completedTask = await Task.WhenAny(_synAckTcs.Task, delayTask);
+
+                    if (completedTask == _synAckTcs.Task)
+                    {
+                        delayCts.Cancel();
+                        await _synAckTcs.Task; // throws if the connection was refused (RST)
+
+                        lock (_syncLock)
+                        {
+                            _sndUna = _seqNum;
+                            _cwnd = 10L * _mss;
+                            if (attempt == 0)
+                                SampleRttLocked(Environment.TickCount64 - sentAt);
+                        }
+
+                        // Set before the final ACK goes out so data from the peer is never seen while "not connected".
+                        _connected = true;
+                        await SendSegmentAsync(ACK, _seqNum, ReadOnlyMemory<byte>.Empty, null, ct);
+                        return;
+                    }
                 }
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // Our own 6 s deadline fired while sending or waiting.
             }
 
             throw new TimeoutException($"TCP connection setup timeout with {_key.RemoteIp}:{_key.RemotePort}.");
+        }
+
+        internal void Abort(Exception ex) => FailStream(ex);
+
+        private void FailStream(Exception ex)
+        {
+            _fatalError ??= ex;
+            _synAckTcs.TrySetException(ex);
+            _rxChannel.Writer.TryComplete(ex);
+            try { _streamCts.Cancel(); } catch (ObjectDisposedException) { }
+            SignalSender();
+        }
+
+        private void SignalSender()
+        {
+            TaskCompletionSource old;
+            lock (_syncLock)
+            {
+                old = _sendSignal;
+                _sendSignal = NewSignal();
+            }
+            old.TrySetResult();
         }
 
         internal void OnTcpSegmentReceived(byte[] tcpSegment)
@@ -93,95 +193,120 @@ namespace ProxyMapService.Proxy.WireGuard
             if (tcpHeaderLen < 20 || tcpSegment.Length < tcpHeaderLen) return;
 
             byte flags = tcpSegment[13];
+            ushort rawWindow = BinaryPrimitives.ReadUInt16BigEndian(tcpSegment.AsSpan(14, 2));
             ReadOnlySpan<byte> payload = tcpSegment.AsSpan(tcpHeaderLen);
 
             if ((flags & RST) != 0)
             {
-                var ex = new IOException("TCP connection was forcibly reset by the remote peer (RST).");
-                _fatalError = ex;
-                _synAckTcs.TrySetException(ex);
-                _rxChannel.Writer.TryComplete(ex);
-                _streamCts.Cancel();
+                HandleReset(seq, ack, flags);
                 return;
             }
 
             // Handle SYN-ACK during handshake.
-            if (!_connected && (flags & (SYN | ACK)) == (SYN | ACK))
+            if (!_connected)
             {
-                if (ack == _seqNum)
+                if ((flags & (SYN | ACK)) == (SYN | ACK) && ack == _seqNum && !_synAckTcs.Task.IsCompleted)
                 {
-                    _ackNum = seq + 1;
+                    lock (_syncLock)
+                    {
+                        _ackNum = seq + 1;
+                        ParseSynAckOptions(tcpSegment.AsSpan(20, tcpHeaderLen - 20));
+                        _peerWindow = rawWindow;   // the window in a SYN is never scaled
+                    }
                     _synAckTcs.TrySetResult(true);
                 }
                 return;
             }
 
-            // 1. Process acknowledgments (ACK) for sent segments.
-            if ((flags & ACK) != 0)
+            // FIX: a retransmitted SYN-ACK means our final handshake ACK was lost: acknowledge again.
+            if ((flags & SYN) != 0)
             {
-                lock (_syncLock)
-                {
-                    while (_unackedSegments.First != null)
-                    {
-                        var seg = _unackedSegments.First.Value;
-                        uint segEnd = seg.SeqNum + (uint)seg.Payload.Length;
-                        // Account for uint32 sequence number wrap-around via signed difference.
-                        if ((int)(ack - segEnd) >= 0)
-                        {
-                            _unackedSegments.RemoveFirst();
-                        }
-                        else
-                        {
-                            break;
-                        }
-                    }
-                }
+                if ((flags & ACK) != 0) SendAckInBackground();
+                return;
             }
 
             bool needSendAck = false;
+            bool signalSender = false;
+            uint frSeq = 0;
+            byte frFlags = 0;
+            byte[]? frPayload = null;
 
             lock (_syncLock)
             {
-                // 2. Process incoming payload (in-order, out-of-order, and duplicates).
+                // 1. Process acknowledgments (ACK) for sent segments, peer window and congestion state.
+                if ((flags & ACK) != 0)
+                    signalSender = ProcessAckLocked(ack, rawWindow, payload.Length, flags, out frSeq, out frFlags, out frPayload);
+
+                // 2. Process incoming payload (in-order, overlapping, out-of-order and duplicates).
+                uint endSeq = seq + (uint)payload.Length;   // FIX: a FIN sits *after* the payload of its segment
+
                 if (payload.Length > 0)
                 {
-                    int diff = (int)(seq - _ackNum);
-                    if (diff == 0)
-                    {
-                        // Segment arrived strictly in order.
-                        _ackNum += (uint)payload.Length;
-                        _rxChannel.Writer.TryWrite(payload.ToArray());
+                    ReadOnlySpan<byte> data = payload;
+                    uint dataSeq = seq;
+                    int diff = (int)(dataSeq - _ackNum);
 
-                        // Drain contiguous buffered segments that are now in order.
-                        while (_outOfOrderBuffer.TryGetValue(_ackNum, out var bufferedData))
+                    if (diff < 0)
+                    {
+                        // FIX: retransmissions may be re-segmented and overlap data we already have. Trim the part we've seen
+                        // instead of discarding the whole segment (which could stall the connection forever).
+                        long overlap = -(long)diff;
+                        if (overlap >= data.Length)
                         {
-                            _outOfOrderBuffer.Remove(_ackNum);
-                            _ackNum += (uint)bufferedData.Length;
-                            _rxChannel.Writer.TryWrite(bufferedData);
+                            data = ReadOnlySpan<byte>.Empty;     // pure duplicate
+                        }
+                        else
+                        {
+                            data = data.Slice((int)overlap);
+                            dataSeq = _ackNum;
+                            diff = 0;
                         }
                         needSendAck = true;
                     }
-                    else if (diff > 0)
+
+                    if (data.Length > 0)
                     {
-                        // Segment arrived out of order; buffer it and send a duplicate ACK.
-                        _outOfOrderBuffer.TryAdd(seq, payload.ToArray());
-                        needSendAck = true;
-                    }
-                    else
-                    {
-                        // Duplicate segment; repeat ACK in case the previous ACK was lost.
-                        needSendAck = true;
+                        // FIX: honour the receive window; previously everything was buffered without bound.
+                        int room = Math.Max(0, RecvBufferLimit - Volatile.Read(ref _rxBuffered) - _oooBytes);
+
+                        if (diff == 0)
+                        {
+                            if (data.Length > room) data = data.Slice(0, room);
+                            if (data.Length > 0)
+                            {
+                                _ackNum += (uint)data.Length;
+                                DeliverLocked(data.ToArray());
+                                DrainOutOfOrderLocked();
+                            }
+                            needSendAck = true;
+                        }
+                        else
+                        {
+                            // Segment arrived out of order; buffer it (bounded) and send a duplicate ACK.
+                            if (diff < RecvBufferLimit && data.Length <= room)
+                            {
+                                _outOfOrder.TryGetValue(dataSeq, out var existing);
+                                if (existing == null || existing.Length < data.Length)
+                                {
+                                    _oooBytes += data.Length - (existing?.Length ?? 0);
+                                    _outOfOrder[dataSeq] = data.ToArray();
+                                }
+                            }
+                            needSendAck = true;
+                        }
                     }
                 }
 
                 // 3. Record FIN if received, even if earlier data/out-of-order segments are still pending.
                 if ((flags & FIN) != 0)
                 {
-                    int finDiff = (int)(seq - _ackNum);
+                    // FIX: the FIN's sequence number is seq + payload length. The old code used the segment's first sequence
+                    // number, so a FIN piggybacked on data was treated as a duplicate and EOF was never delivered.
+                    int finDiff = (int)(endSeq - _ackNum);
                     if (finDiff >= 0)
                     {
                         _finReceived = true;
-                        _finSeq = seq;
+                        _finSeq = endSeq;
                     }
                     else
                     {
@@ -200,9 +325,212 @@ namespace ProxyMapService.Proxy.WireGuard
                 }
             }
 
-            if (needSendAck)
+            if (signalSender) SignalSender();
+            if (frPayload != null) _ = SendBackgroundAsync(frFlags, frSeq, frPayload);
+            if (needSendAck) SendAckInBackground();
+        }
+
+        private void HandleReset(uint seq, uint ack, byte flags)
+        {
+            bool accept;
+            lock (_syncLock)
             {
-                _ = SendTcpSegmentAsync(ACK, ReadOnlyMemory<byte>.Empty, CancellationToken.None);
+                if (!_connected)
+                    accept = (flags & ACK) != 0 && ack == _seqNum;           // RST answering our SYN
+                else
+                    accept = (uint)(seq - _ackNum) < (uint)RecvBufferLimit;  // FIX: RST must fall inside the receive window
+            }
+            if (!accept) return;
+
+            FailStream(new IOException("TCP connection was forcibly reset by the remote peer (RST)."));
+        }
+
+        /// <summary>Returns true if the sender should be woken (new data acknowledged or the window changed).</summary>
+        private bool ProcessAckLocked(uint ack, ushort rawWindow, int payloadLen, byte flags,
+            out uint frSeq, out byte frFlags, out byte[]? frPayload)
+        {
+            frSeq = 0; frFlags = 0; frPayload = null;
+
+            uint inFlight = _seqNum - _sndUna;
+            uint acked = ack - _sndUna;
+
+            // FIX: an ACK for data we never sent (ack > SND.NXT) used to delete every unacked segment. Old ACKs are ignored too.
+            if (acked > inFlight) return false;
+
+            // FIX: honour the peer's advertised window (it was ignored before).
+            uint newWindow = (uint)rawWindow << _sndShift;
+            bool windowChanged = newWindow != _peerWindow;
+            _peerWindow = newWindow;
+            long now = Environment.TickCount64;
+
+            if (acked > 0)
+            {
+                UnackedSegment? sample = null;
+                while (_unackedSegments.First != null)
+                {
+                    var seg = _unackedSegments.First.Value;
+                    uint segEnd = seg.SeqNum + seg.SeqLength;
+                    // Account for uint32 sequence number wrap-around via signed difference.
+                    if ((int)(ack - segEnd) >= 0)
+                    {
+                        if (!seg.Retransmitted) sample = seg;
+                        _unackedSegments.RemoveFirst();
+                    }
+                    else
+                    {
+                        // Partial ACK: keep only the unacknowledged tail of the head segment.
+                        uint cut = ack - seg.SeqNum;
+                        if ((int)cut > 0 && cut < (uint)seg.Payload.Length)
+                        {
+                            seg.Payload = seg.Payload[(int)cut..];
+                            seg.SeqNum = ack;
+                        }
+                        break;
+                    }
+                }
+
+                if (sample != null)
+                    SampleRttLocked(now - sample.SentTicks);
+
+                _sndUna = ack;
+                _dupAcks = 0;
+
+                // Slow start below ssthresh, congestion avoidance above.
+                long increase = _cwnd < _ssthresh
+                    ? Math.Min((long)acked, _mss)
+                    : Math.Max(1L, (long)_mss * _mss / Math.Max(_cwnd, 1L));
+                _cwnd = Math.Min(_cwnd + increase, MaxCwnd);
+
+                RecomputeRtoLocked();
+                return true;
+            }
+
+            // Duplicate ACK (same ack, no data, same window): after three of them retransmit the head segment (fast retransmit).
+            if (payloadLen == 0 && !windowChanged && (flags & (SYN | FIN)) == 0 && _unackedSegments.First != null)
+            {
+                if (++_dupAcks == 3)
+                {
+                    var head = _unackedSegments.First.Value;
+                    head.Retransmitted = true;
+                    head.LastSentTicks = now;
+                    _ssthresh = Math.Max((long)(inFlight / 2), 2L * _mss);
+                    _cwnd = _ssthresh;
+                    frSeq = head.SeqNum;
+                    frFlags = head.Flags;
+                    frPayload = head.Payload;
+                }
+            }
+
+            return windowChanged;
+        }
+
+        private void SampleRttLocked(long rttMs)
+        {
+            double r = Math.Max(1, rttMs);
+            if (_srtt < 0)
+            {
+                _srtt = r;
+                _rttvar = r / 2;
+            }
+            else
+            {
+                _rttvar = 0.75 * _rttvar + 0.25 * Math.Abs(_srtt - r);
+                _srtt = 0.875 * _srtt + 0.125 * r;
+            }
+            RecomputeRtoLocked();
+        }
+
+        private void RecomputeRtoLocked()
+        {
+            _rtoMs = _srtt < 0
+                ? InitialRtoMs
+                : Math.Clamp(_srtt + Math.Max(10, 4 * _rttvar), MinRtoMs, MaxRtoMs);
+        }
+
+        private void ParseSynAckOptions(ReadOnlySpan<byte> opts)
+        {
+            int peerMss = 0;
+            bool wsSeen = false;
+            int shift = 0;
+
+            int i = 0;
+            while (i < opts.Length)
+            {
+                byte kind = opts[i];
+                if (kind == 0) break;
+                if (kind == 1) { i++; continue; }
+                if (i + 1 >= opts.Length) break;
+                int len = opts[i + 1];
+                if (len < 2 || i + len > opts.Length) break;
+
+                if (kind == 2 && len == 4)
+                    peerMss = BinaryPrimitives.ReadUInt16BigEndian(opts.Slice(i + 2, 2));
+                else if (kind == 3 && len == 3)
+                {
+                    wsSeen = true;
+                    shift = Math.Min(opts[i + 2], (byte)14);
+                }
+                i += len;
+            }
+
+            _mss = Math.Min(DefaultMss, peerMss > 0 ? peerMss : 536);
+            // Window scaling is only active if both sides offered it.
+            _sndShift = wsSeen ? shift : 0;
+            _rcvShift = wsSeen ? RcvWindowShift : 0;
+        }
+
+        private void DeliverLocked(byte[] chunk)
+        {
+            Interlocked.Add(ref _rxBuffered, chunk.Length);
+            _rxChannel.Writer.TryWrite(chunk);
+        }
+
+        // Moves buffered out-of-order data into the receive stream once the gap before it has been filled.
+        private void DrainOutOfOrderLocked()
+        {
+            while (_outOfOrder.Count > 0)
+            {
+                KeyValuePair<uint, byte[]> first = default;
+                foreach (var kv in _outOfOrder) { first = kv; break; }
+
+                int d = (int)(first.Key - _ackNum);
+                if (d > 0) break; // still a gap
+
+                _outOfOrder.Remove(first.Key);
+                _oooBytes -= first.Value.Length;
+
+                // FIX: entries are matched by trimming overlap, not only on an exact sequence match.
+                int skip = -d;
+                if (skip >= first.Value.Length) continue; // entirely old
+
+                byte[] chunk = skip == 0 ? first.Value : first.Value[skip..];
+                _ackNum += (uint)chunk.Length;
+                DeliverLocked(chunk);
+            }
+        }
+
+        // Window field to put in outgoing segments: free receive buffer, scaled.
+        private ushort BuildWindowField()
+        {
+            int free = RecvBufferLimit - Volatile.Read(ref _rxBuffered) - Volatile.Read(ref _oooBytes);
+            if (free < 0) free = 0;
+            Volatile.Write(ref _lastAdvWindow, free);
+            return (ushort)Math.Min(free >> _rcvShift, 65535);
+        }
+
+        private void SendAckInBackground()
+            => _ = SendBackgroundAsync(ACK, _seqNum, Array.Empty<byte>());
+
+        // Fire-and-forget send. FIX: failures are observed here instead of becoming unobserved task exceptions;
+        // the retransmission machinery / the peer recovers from a lost segment.
+        private async Task SendBackgroundAsync(byte flags, uint seq, byte[] payload)
+        {
+            try
+            {
+                await SendSegmentAsync(flags, seq, payload, null, CancellationToken.None);
+            }
+            catch (Exception)
+            {
             }
         }
 
@@ -222,41 +550,103 @@ namespace ProxyMapService.Proxy.WireGuard
             int toCopy = Math.Min(buffer.Length, _currentChunk.Length - _currentChunkOffset);
             _currentChunk.AsSpan(_currentChunkOffset, toCopy).CopyTo(buffer.Span);
             _currentChunkOffset += toCopy;
+
+            // The application consumed data: buffer space is free again, tell the peer if the window opened up noticeably.
+            Interlocked.Add(ref _rxBuffered, -toCopy);
+            MaybeSendWindowUpdate();
             return toCopy;
+        }
+
+        private void MaybeSendWindowUpdate()
+        {
+            if (!_connected) return;
+            int free = RecvBufferLimit - Volatile.Read(ref _rxBuffered) - Volatile.Read(ref _oooBytes);
+            if (free - Volatile.Read(ref _lastAdvWindow) >= Math.Min(RecvBufferLimit / 2, 2 * _mss))
+                SendAckInBackground();
         }
 
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
         {
-            if (_fatalError != null) throw _fatalError;
-            const int mss = 1360;
+            if (!_connected && _fatalError == null) throw new InvalidOperationException("The TCP connection is not established.");
+
             int offset = 0;
             while (offset < buffer.Length)
             {
-                // Limit the window of unacknowledged segments (at most 32 packets in flight).
-                while (GetUnackedCount() > 32)
-                {
-                    if (_fatalError != null) throw _fatalError;
-                    using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, _streamCts.Token);
-                    await Task.Delay(10, linkedCts.Token);
-                }
-                int chunkLen = Math.Min(mss, buffer.Length - offset);
-                byte[] chunkData = buffer.Slice(offset, chunkLen).ToArray();
+                byte[] chunkData;
                 uint currentSeq;
-                lock (_syncLock)
+
+                // FIX: the 10 ms polling loop (which also allocated a linked CTS per poll and ignored the peer's window) is replaced
+                // by a signal that the ACK path raises. A segment is only sent when both the peer's window and our
+                // congestion window allow it.
+                while (true)
                 {
-                    currentSeq = _seqNum;
-                    _seqNum += (uint)chunkLen;
-                    _unackedSegments.AddLast(new UnackedSegment
+                    Task wait;
+                    lock (_syncLock)
                     {
-                        SeqNum = currentSeq,
-                        Flags = PSH | ACK,
-                        Payload = chunkData,
-                        LastSentTicks = Environment.TickCount64
-                    });
+                        if (_fatalError != null) throw _fatalError;
+                        if (Volatile.Read(ref _disposedFlag) != 0) throw new ObjectDisposedException(nameof(WireGuardTcpStream));
+                        if (_finSent) throw new IOException("The write side of the TCP connection has been shut down.");
+
+                        wait = _sendSignal.Task;
+
+                        int want = Math.Min(_mss, buffer.Length - offset);
+                        uint inFlight = _seqNum - _sndUna;
+                        long window = Math.Min((long)_peerWindow, _cwnd);
+                        long allowed = window - inFlight;
+
+                        if (allowed >= want || (inFlight == 0 && allowed > 0))
+                        {
+                            int len = (int)Math.Min(want, allowed);
+                            chunkData = buffer.Slice(offset, len).ToArray();
+                            currentSeq = _seqNum;
+                            _seqNum += (uint)len;
+                            long now = Environment.TickCount64;
+                            _unackedSegments.AddLast(new UnackedSegment
+                            {
+                                SeqNum = currentSeq,
+                                Flags = PSH | ACK,
+                                Payload = chunkData,
+                                SentTicks = now,
+                                LastSentTicks = now
+                            });
+                            break;
+                        }
+                    }
+
+                    _writerWaiting = true;
+                    try { await wait.WaitAsync(ct); }
+                    finally { _writerWaiting = false; }
                 }
-                await SendTcpSegmentWithSeqAsync(PSH | ACK, currentSeq, chunkData, ct);
-                offset += chunkLen;
+
+                await SendSegmentAsync(PSH | ACK, currentSeq, chunkData, null, ct);
+                offset += chunkData.Length;
             }
+        }
+
+        /// <summary>
+        /// FIX: half-close. Sends a FIN (tracked and retransmitted like data) while the read side stays usable.
+        /// </summary>
+        public async Task ShutdownWriteAsync(CancellationToken ct = default)
+        {
+            uint seq;
+            lock (_syncLock)
+            {
+                if (_fatalError != null) throw _fatalError;
+                if (_finSent) return;
+                _finSent = true;
+                seq = _seqNum;
+                _seqNum += 1;
+                long now = Environment.TickCount64;
+                _unackedSegments.AddLast(new UnackedSegment
+                {
+                    SeqNum = seq,
+                    Flags = FIN | ACK,
+                    Payload = Array.Empty<byte>(),
+                    SentTicks = now,
+                    LastSentTicks = now
+                });
+            }
+            await SendSegmentAsync(FIN | ACK, seq, ReadOnlyMemory<byte>.Empty, null, ct);
         }
 
         private async Task RetransmitLoopAsync()
@@ -265,127 +655,147 @@ namespace ProxyMapService.Proxy.WireGuard
             {
                 while (!_streamCts.Token.IsCancellationRequested)
                 {
-                    await Task.Delay(150, _streamCts.Token);
-                    List<UnackedSegment>? toResend = null;
-                    long now = Environment.TickCount64;
+                    await Task.Delay(50, _streamCts.Token);
+
+                    byte rFlags = 0;
+                    uint rSeq = 0;
+                    byte[]? rPayload = null;
+                    bool probe = false;
+                    Exception? fatal = null;
+
                     lock (_syncLock)
                     {
-                        foreach (var seg in _unackedSegments)
+                        long now = Environment.TickCount64;
+                        var head = _unackedSegments.First?.Value;
+
+                        if (head != null)
                         {
-                            // Retransmission timeout (RTO) = 400 ms, growing linearly with retry count.
-                            long rto = 400L * (seg.Retries + 1);
-                            if (now - seg.LastSentTicks >= rto)
+                            // FIX: RTO is derived from measured RTT (RFC 6298) with exponential backoff, instead of a fixed
+                            // 400 ms * n which caused spurious retransmits on any path slower than that.
+                            if (now - head.LastSentTicks >= _rtoMs)
                             {
-                                if (seg.Retries >= 8)
+                                // A zero window is not a failure: keep probing with the head segment without burning retries.
+                                if (_peerWindow != 0)
                                 {
-                                    var ex = new TimeoutException("The remote peer did not acknowledge receipt of TCP packets after 8 attempts.");
-                                    _fatalError = ex;
-                                    _rxChannel.Writer.TryComplete(ex);
-                                    _streamCts.Cancel();
-                                    return;
+                                    if (head.Retries >= MaxRetries)
+                                        fatal = new TimeoutException($"The remote peer did not acknowledge receipt of TCP packets after {MaxRetries} attempts.");
+                                    else
+                                        head.Retries++;
                                 }
-                                seg.Retries++;
-                                seg.LastSentTicks = now;
-                                toResend ??= new List<UnackedSegment>();
-                                toResend.Add(seg);
+
+                                if (fatal == null)
+                                {
+                                    head.Retransmitted = true;
+                                    head.LastSentTicks = now;
+                                    _rtoMs = Math.Min(_rtoMs * 2, MaxRtoMs);
+
+                                    // Loss detected by timeout: collapse the congestion window.
+                                    uint inFlight = _seqNum - _sndUna;
+                                    _ssthresh = Math.Max((long)(inFlight / 2), 2L * _mss);
+                                    _cwnd = _mss;
+                                    _dupAcks = 0;
+
+                                    rFlags = head.Flags;
+                                    rSeq = head.SeqNum;
+                                    rPayload = head.Payload;
+                                }
                             }
                         }
-                    }
-                    if (toResend != null)
-                    {
-                        foreach (var seg in toResend)
+                        else if (_peerWindow == 0 && _writerWaiting && now - _lastProbeTicks >= 1000)
                         {
-                            await SendTcpSegmentWithSeqAsync(seg.Flags, seg.SeqNum, seg.Payload, _streamCts.Token);
+                            // Zero-window probe: an ACK with an old sequence number makes the peer answer with its current window.
+                            _lastProbeTicks = now;
+                            probe = true;
+                            rSeq = _seqNum - 1;
                         }
                     }
+
+                    if (fatal != null)
+                    {
+                        FailStream(fatal);
+                        return;
+                    }
+
+                    // FIX: send errors are swallowed inside SendBackgroundAsync; previously any exception here (e.g. expired
+                    // session) killed the retransmit task silently, and DisposeAsync then rethrew it.
+                    if (rPayload != null)
+                        await SendBackgroundAsync(rFlags, rSeq, rPayload);
+                    else if (probe)
+                        await SendBackgroundAsync(ACK, rSeq, Array.Empty<byte>());
                 }
             }
             catch (OperationCanceledException) { }
         }
 
-        private int GetUnackedCount()
+        private Task SendSegmentAsync(byte flags, uint seqNum, ReadOnlyMemory<byte> payload, byte[]? options,
+            CancellationToken ct, ushort? windowOverride = null)
         {
-            lock (_syncLock) return _unackedSegments.Count;
-        }
-
-        private Task SendTcpSegmentAsync(byte flags, ReadOnlyMemory<byte> payload, CancellationToken ct)
-            => SendTcpSegmentWithSeqAsync(flags, _seqNum, payload, ct);
-
-        private Task SendTcpSegmentWithSeqAsync(byte flags, uint seqNum, ReadOnlyMemory<byte> payload, CancellationToken ct)
-        {
-            int tcpLen = 20 + payload.Length;
-            int totalLen = 20 + tcpLen;
-            byte[] packet = new byte[totalLen];
-
-            // --- IPv4 Header (20 bytes) ---
-            packet[0] = 0x45;
-            BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(2, 2), (ushort)totalLen);
-            BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(6, 2), 0x4000);
-            packet[8] = 64;
-            packet[9] = 6; // TCP
-            _localIp.TryWriteBytes(packet.AsSpan(12, 4), out _);
-            _key.RemoteIp.TryWriteBytes(packet.AsSpan(16, 4), out _);
-            BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(10, 2), ComputeChecksum(packet.AsSpan(0, 20)));
-
-            // --- TCP Header (20 bytes) ---
-            Span<byte> tcp = packet.AsSpan(20);
-            BinaryPrimitives.WriteUInt16BigEndian(tcp.Slice(0, 2), _key.LocalPort);
-            BinaryPrimitives.WriteUInt16BigEndian(tcp.Slice(2, 2), _key.RemotePort);
-            BinaryPrimitives.WriteUInt32BigEndian(tcp.Slice(4, 4), seqNum);
-            BinaryPrimitives.WriteUInt32BigEndian(tcp.Slice(8, 4), _ackNum);
-            tcp[12] = 0x50;
-            tcp[13] = flags;
-            BinaryPrimitives.WriteUInt16BigEndian(tcp.Slice(14, 2), 65535);
-            payload.Span.CopyTo(tcp.Slice(20));
-
-            // --- TCP Checksum ---
-            ushort tcpChecksum = ComputeTcpChecksum(packet.AsSpan(12, 4), packet.AsSpan(16, 4), tcp);
-            BinaryPrimitives.WriteUInt16BigEndian(tcp.Slice(16, 2), tcpChecksum);
-
+            ushort window = windowOverride ?? BuildWindowField();
+            byte[] packet = TcpPacketBuilder.Build(
+                _localIp, _key.RemoteIp, _key.LocalPort, _key.RemotePort,
+                seqNum, _ackNum, flags, window, options, payload.Span);
             return _stack.SendRawIpPacketAsync(packet, ct);
         }
 
-        private static ushort ComputeTcpChecksum(ReadOnlySpan<byte> srcIp, ReadOnlySpan<byte> dstIp, ReadOnlySpan<byte> tcpSegment)
+        // Waits (bounded) until everything we sent, including our FIN, has been acknowledged.
+        private async Task WaitForSendDrainAsync(TimeSpan timeout)
         {
-            uint sum = 0;
-            sum += BinaryPrimitives.ReadUInt16BigEndian(srcIp.Slice(0, 2));
-            sum += BinaryPrimitives.ReadUInt16BigEndian(srcIp.Slice(2, 2));
-            sum += BinaryPrimitives.ReadUInt16BigEndian(dstIp.Slice(0, 2));
-            sum += BinaryPrimitives.ReadUInt16BigEndian(dstIp.Slice(2, 2));
-            sum += 6;
-            sum += (uint)tcpSegment.Length;
-            for (int i = 0; i < tcpSegment.Length - 1; i += 2)
-                sum += BinaryPrimitives.ReadUInt16BigEndian(tcpSegment.Slice(i, 2));
-            if (tcpSegment.Length % 2 != 0)
-                sum += (uint)(tcpSegment[^1] << 8);
-            while ((sum >> 16) != 0)
-                sum = (sum & 0xFFFF) + (sum >> 16);
-            return (ushort)~sum;
-        }
+            using var cts = new CancellationTokenSource(timeout);
+            while (true)
+            {
+                Task wait;
+                lock (_syncLock)
+                {
+                    if (_unackedSegments.Count == 0 || _fatalError != null) return;
+                    wait = _sendSignal.Task;
+                }
 
-        private static ushort ComputeChecksum(ReadOnlySpan<byte> data)
-        {
-            uint sum = 0;
-            for (int i = 0; i < data.Length - 1; i += 2)
-                sum += BinaryPrimitives.ReadUInt16BigEndian(data.Slice(i, 2));
-            while ((sum >> 16) != 0)
-                sum = (sum & 0xFFFF) + (sum >> 16);
-            return (ushort)~sum;
+                try { await wait.WaitAsync(cts.Token); }
+                catch (OperationCanceledException) { return; }
+            }
         }
 
         public override async ValueTask DisposeAsync()
         {
-            if (_disposed) return;
-            _disposed = true;
-            _streamCts.Cancel();
-            if (_connected && _fatalError == null)
+            // FIX: single, thread-safe entry point. Previously a synchronous Dispose() did nothing at all (no FIN, never
+            // unregistered, retransmit loop ran forever).
+            if (Interlocked.Exchange(ref _disposedFlag, 1) != 0) return;
+
+            try
             {
-                await SendTcpSegmentAsync(FIN | ACK, ReadOnlyMemory<byte>.Empty, CancellationToken.None);
+                if (_connected && _fatalError == null)
+                {
+                    try
+                    {
+                        // FIX: send the FIN *after* the data and keep retransmitting until it is acknowledged. The old code
+                        // cancelled retransmission first, so unacknowledged tail data was lost when the stream was closed.
+                        await ShutdownWriteAsync(CancellationToken.None);
+                        await WaitForSendDrainAsync(CloseDrainTimeout);
+                    }
+                    catch (Exception)
+                    {
+                        // Best effort close.
+                    }
+                }
             }
-            _stack.UnregisterStream(_key);
-            _rxChannel.Writer.TryComplete();
-            await _retransmitTask;
-            await base.DisposeAsync();
+            finally
+            {
+                // FIX: cleanup always runs, even if sending the FIN failed.
+                try { _streamCts.Cancel(); } catch (ObjectDisposedException) { }
+                _stack.UnregisterStream(_key, this);
+                _rxChannel.Writer.TryComplete();
+                SignalSender();
+
+                try { await _retransmitTask; } catch { }
+                _streamCts.Dispose();
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                DisposeAsync().AsTask().GetAwaiter().GetResult();
+            base.Dispose(disposing);
         }
 
         #region System.IO.Stream Overrides
