@@ -46,6 +46,7 @@ namespace ProxyMapService.Proxy.WireGuard
         private volatile PendingHandshake? _pendingHandshake;
         private volatile CookieInfo? _cookie;
         private long _lastTimestampTicks;
+        private readonly WireGuardLog _log;
 
         // FIX: bounded queue (tail drop, like a NIC) instead of unbounded growth with a slow consumer.
         private readonly Channel<byte[]> _incomingIpPackets = Channel.CreateBounded<byte[]>(
@@ -82,10 +83,13 @@ namespace ProxyMapService.Proxy.WireGuard
         private int _handshakeCount;
         public event Action<uint, uint, int>? OnRekeyCompleted; // (OldLocalIndex, NewLocalIndex, HandshakeNumber)
 
-        public WireGuardTunnel(string serverIp, int serverPort, string clientPrivKeyBase64, string serverPubKeyBase64, string? pskBase64 = null)
+        public WireGuardTunnel(string serverIp, int serverPort, string clientPrivKeyBase64, string serverPubKeyBase64, string? pskBase64 = null, IWireGuardLogger? logger = null)
         {
             if (!System.Security.Cryptography.ChaCha20Poly1305.IsSupported)
                 throw new PlatformNotSupportedException("ChaCha20-Poly1305 is not supported on this platform.");
+
+            _log = new WireGuardLog(logger, "WG.Tunnel");
+            _log.Debug($"Tunnel created for server {serverIp}:{serverPort} (MTU {Mtu}, rekey every {RekeyInterval.TotalSeconds}s).");
 
             // FIX: validate key material before any resource (socket) is created, so nothing leaks on bad input.
             _clientPrivateKey = DecodeKey(clientPrivKeyBase64, nameof(clientPrivKeyBase64));
@@ -152,15 +156,20 @@ namespace ProxyMapService.Proxy.WireGuard
                     try
                     {
                         if (await PerformSingleHandshakeAttemptAsync(ct) == HandshakeOutcome.Completed)
+                        {
+                            _log.Info($"Handshake completed (session #{HandshakeCount}).");
                             return;
+                        }
 
                         // FIX: the server answered with a Cookie Reply: retry immediately with mac2 instead of waiting out the timeout.
+                        _log.Warning("The WireGuard server replied with a cookie reply (it is under load); retrying with mac2.");
                         if (++cookieRetries > MaxCookieRetries)
                             throw new TimeoutException("The WireGuard server keeps replying with cookie replies.");
                     }
                     catch (TimeoutException) when (++timeouts < MaxHandshakeAttempts)
                     {
                         // Retry with a fresh ephemeral keypair and timestamp (and cookie if received).
+                        _log.Warning($"Handshake attempt {timeouts} of {MaxHandshakeAttempts} timed out.");
                     }
                 }
             }
@@ -323,6 +332,7 @@ namespace ProxyMapService.Proxy.WireGuard
             _currentSession = newSession;
 
             int count = Interlocked.Increment(ref _handshakeCount);
+            _log.Info($"Session #{count} installed (local index {newSession.LocalIndex}, remote index {newSession.RemoteIndex}).");
             if (oldIndex.HasValue)
             {
                 // FIX: a throwing subscriber must not make an already successful handshake look like a failure.
@@ -458,11 +468,27 @@ namespace ProxyMapService.Proxy.WireGuard
                 if (curr != null && curr.LocalIndex == receiverIdx) session = curr;
                 else if (prev != null && prev.LocalIndex == receiverIdx) session = prev;
 
-                if (session == null) return;
-                if (Environment.TickCount64 - session.CreatedTicks >= RejectAfterTime.TotalMilliseconds) return;
+                if (session == null)
+                {
+                    // Diagnostic for the "remote peer did not acknowledge TCP packets" family of failures: the server
+                    // switched to a session key we never installed (e.g. it initiated a rekey we ignore) and its ACKs
+                    // are silently dropped here.
+                    _log.WarningThrottled("unknownIndex", 10_000,
+                        $"Transport data packet with unknown receiver index {receiverIdx} dropped; the server is using a session key we do not know.");
+                    return;
+                }
+                if (Environment.TickCount64 - session.CreatedTicks >= RejectAfterTime.TotalMilliseconds)
+                {
+                    _log.WarningThrottled("expiredSession", 10_000, "Transport data packet from an expired session dropped (rekey is overdue).");
+                    return;
+                }
 
                 // FIX: cheap read-only replay / too-old check before paying for decryption.
-                if (session.IsPossibleReplay(counter)) return;
+                if (session.IsPossibleReplay(counter))
+                {
+                    _log.DebugThrottled("replay", 10_000, $"Replayed or too-old transport packet dropped (counter {counter}).");
+                    return;
+                }
 
                 byte[] plaintext;
                 try
@@ -473,6 +499,7 @@ namespace ProxyMapService.Proxy.WireGuard
                 catch (CryptographicException)
                 {
                     // Ignore packets that fail authentication.
+                    _log.DebugThrottled("authFail", 10_000, $"Transport data packet failed authentication (counter {counter}).");
                     return;
                 }
 
@@ -482,6 +509,16 @@ namespace ProxyMapService.Proxy.WireGuard
                 {
                     _incomingIpPackets.Writer.TryWrite(plaintext);
                 }
+            }
+            else if (msgType == 1 && buf.Length == 148) // Handshake Initiation (from the server)
+            {
+                // This client implements the initiator role only. When the server initiates a rekey, it switches to the
+                // new session immediately after its Response, so every packet it sends (including TCP ACKs) becomes
+                // undecryptable here until our own rekey completes. This is a prime suspect for "the remote peer did
+                // not acknowledge receipt of TCP packets" stream failures; log it prominently.
+                _log.WarningThrottled("serverInitiation", 30_000,
+                    "Received Handshake Initiation from the server (server-initiated rekey); it is ignored by this client. " +
+                    "Incoming server traffic may stall until our own rekey completes.");
             }
         }
 
@@ -523,8 +560,10 @@ namespace ProxyMapService.Proxy.WireGuard
                                 {
                                     throw;
                                 }
-                                catch
+                                catch (Exception ex)
                                 {
+                                    // FIX: back off after a failed rekey (REKEY_TIMEOUT + jitter) instead of re-initiating every second.
+                                    _log.Warning($"Rekey handshake failed: {ex.GetType().Name}: {ex.Message}");
                                     nextAttemptTicks = Environment.TickCount64 + RekeyTimeoutMs + Random.Shared.Next(0, 334);
                                 }
                             }
@@ -554,6 +593,8 @@ namespace ProxyMapService.Proxy.WireGuard
         {
             // FIX: idempotent, and tolerant of the receive loop having been disposed under it.
             if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+
+            _log.Debug("Tunnel disposed.");
 
             _cts.Cancel();
             _udp.Dispose();

@@ -207,7 +207,7 @@ namespace ProxyMapService.Services
 
             var dnsOptions = ConfigurationTopLayerBinder.GetDnsOptions(_configuration);
 
-            _wireGuardTunnelManager = new WireGuardTunnelManager(_configuration, dnsOptions);
+            _wireGuardTunnelManager = new WireGuardTunnelManager(_configuration, dnsOptions, _logger);
 
             var detailedLogging = _configuration.GetSection("DetailedLogging");
             Session.LogStepEnabled = detailedLogging.GetValue<bool>("LogStep", false);

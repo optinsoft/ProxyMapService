@@ -2,9 +2,31 @@
 using ProxyMapService.Proxy.DnsResolver;
 using System.Collections.Concurrent;
 using System.Net;
+using Microsoft.Extensions.Logging;
 
 namespace ProxyMapService.Proxy.WireGuard
 {
+    /// <summary>
+    /// Composition-layer adapter: bridges the dependency-free <see cref="IWireGuardLogger"/> used inside the WireGuard
+    /// components to Microsoft.Extensions.Logging. Deliberately kept next to WireGuardTunnelManager (the composition
+    /// layer) and not in the protocol components, so WireGuard itself stays free of host logging dependencies.
+    /// </summary>
+    public sealed class MicrosoftWireGuardLogger(ILogger logger, string category) : IWireGuardLogger
+    {
+        public void Log(WireGuardLogLevel level, string message)
+        {
+            var logLevel = level switch
+            {
+                WireGuardLogLevel.Trace => LogLevel.Trace,
+                WireGuardLogLevel.Debug => LogLevel.Debug,
+                WireGuardLogLevel.Information => LogLevel.Information,
+                WireGuardLogLevel.Warning => LogLevel.Warning,
+                _ => LogLevel.Error
+            };
+            logger.Log(logLevel, "[{WireGuardCategory}] {Message}", category, message);
+        }
+    }
+
     public sealed class WireGuardTunnelContext
     {
         public required WireGuardTunnel Tunnel { get; init; }
@@ -17,12 +39,14 @@ namespace ProxyMapService.Proxy.WireGuard
     {
         private readonly Dictionary<string, WireGuardConfig> _configs;
         private readonly DnsConfig _globalDnsOptions;
+        private readonly ILogger? _logger;
         private readonly ConcurrentDictionary<string, WireGuardTunnelContext> _contexts = new(StringComparer.OrdinalIgnoreCase);
         private readonly SemaphoreSlim _initLock = new(1, 1);
 
-        public WireGuardTunnelManager(IConfiguration configuration, DnsConfig globalDnsOptions)
+        public WireGuardTunnelManager(IConfiguration configuration, DnsConfig globalDnsOptions, ILogger? logger = null)
         {
             _globalDnsOptions = globalDnsOptions;
+            _logger = logger;
             _configs = LoadConfigs(configuration);
         }
 
@@ -52,14 +76,23 @@ namespace ProxyMapService.Proxy.WireGuard
                 string serverIp = endpointParts[0].Trim();
                 var clientIp = IPAddress.Parse(cfg.ClientAddress.Split('/')[0].Trim());
 
-                // 1. Create the tunnel and perform the initial cryptographic Handshake
+                // 1. Create the tunnel and perform the initial cryptographic Handshake.
+                // The components stay free of host dependencies: the sink passed here is IWireGuardLogger,
+                // adapted from Microsoft.Extensions.Logging only at this composition layer.
+                var tunnelLogger = _logger == null
+                    ? null
+                    : new MicrosoftWireGuardLogger(_logger, $"WireGuard[{tunnelName}]");
+
                 var tunnel = new WireGuardTunnel(
                     serverIp,
                     serverPort,
                     cfg.ClientPrivateKey,
                     cfg.ServerPublicKey,
-                    cfg.PresharedKey
+                    cfg.PresharedKey,
+                    tunnelLogger
                 );
+
+                _logger?.LogInformation("[WireGuard[{TunnelName}]] Initializing tunnel to {ServerIp}:{ServerPort}.", tunnelName, serverIp, serverPort);
 
                 try
                 {
@@ -72,7 +105,7 @@ namespace ProxyMapService.Proxy.WireGuard
                 }
 
                 // 2. Bring up the user-space TCP/UDP stack over the tunnel
-                var stack = new WireGuardNetworkStack(tunnel, clientIp);
+                var stack = new WireGuardNetworkStack(tunnel, clientIp, tunnelLogger);
 
                 // 3. Build effective DNS settings (tunnel settings or fallback to global)
                 var effectiveDns = ResolveEffectiveDnsConfig(cfg.Dns, _globalDnsOptions);

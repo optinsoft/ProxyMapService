@@ -28,12 +28,14 @@ namespace ProxyMapService.Proxy.WireGuard
         private readonly Task _keepaliveTask;
         private int _nextPort = Random.Shared.Next(20000, 55000);
         private int _disposed;
+        private readonly WireGuardLog _log;
         private readonly ConcurrentDictionary<(ushort LocalPort, ushort TransactionId), PendingDns> _pendingDnsQueries = new();
 
-        public WireGuardNetworkStack(WireGuardTunnel tunnel, IPAddress localIp)
+        public WireGuardNetworkStack(WireGuardTunnel tunnel, IPAddress localIp, IWireGuardLogger? logger = null)
         {
             _tunnel = tunnel;
             _localIp = localIp;
+            _log = new WireGuardLog(logger, "WG.Stack");
             _receiveLoopTask = Task.Run(ReceiveLoopAsync);
             _keepaliveTask = Task.Run(KeepaliveLoopAsync);
         }
@@ -65,7 +67,8 @@ namespace ProxyMapService.Proxy.WireGuard
 
                 ushort localPort = (ushort)next;
                 key = new TcpConnectionKey(localPort, remoteIp, remotePort);
-                stream = new WireGuardTcpStream(this, _localIp, key);
+                stream = new WireGuardTcpStream(this, _localIp, key,
+                    _log.For($"WG.Tcp:{localPort}>{remoteIp}:{remotePort}"));
 
                 if (_connections.TryAdd(key, stream))
                     break;
@@ -107,6 +110,7 @@ namespace ProxyMapService.Proxy.WireGuard
                 catch (ChannelClosedException)
                 {
                     // FIX: the tunnel was disposed. Previously the blanket catch swallowed this and the loop spun at 100% CPU.
+                    _log.Error($"The WireGuard tunnel was closed; aborting {_connections.Count} active connection(s).");
                     AbortAllConnections(new IOException("The WireGuard tunnel was closed."));
                     break;
                 }
@@ -159,7 +163,10 @@ namespace ProxyMapService.Proxy.WireGuard
                     // (e.g. a FIN/ACK that arrives after we already closed the stream).
                     byte[]? rst = BuildResetPacket(srcIp, srcPort, dstPort, tcp);
                     if (rst != null)
+                    {
+                        _log.DebugThrottled("unknownFlow", 10_000, $"Segment from unknown flow {srcIp}:{srcPort} to local port {dstPort}; answering with RST.");
                         _ = SendRawBackgroundAsync(rst);
+                    }
                 }
             }
             else if (protocol == 17 && ip.Length >= ipHeaderLen + 8) // UDP (for DNS responses)

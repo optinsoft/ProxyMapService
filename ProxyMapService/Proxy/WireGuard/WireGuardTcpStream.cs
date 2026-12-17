@@ -27,6 +27,7 @@ namespace ProxyMapService.Proxy.WireGuard
         private readonly WireGuardNetworkStack _stack;
         private readonly IPAddress _localIp;
         private readonly TcpConnectionKey _key;
+        private readonly WireGuardLog _log;
 
         // --- Send state ---
         private uint _seqNum;          // SND.NXT
@@ -87,11 +88,12 @@ namespace ProxyMapService.Proxy.WireGuard
         private const long ZeroWindowGiveUpMs = 300_000; // give up after 5 minutes of a persistently closed peer window
         private static readonly TimeSpan CloseDrainTimeout = TimeSpan.FromSeconds(10);
 
-        internal WireGuardTcpStream(WireGuardNetworkStack stack, IPAddress localIp, TcpConnectionKey key)
+        internal WireGuardTcpStream(WireGuardNetworkStack stack, IPAddress localIp, TcpConnectionKey key, WireGuardLog? log = null)
         {
             _stack = stack;
             _localIp = localIp;
             _key = key;
+            _log = log ?? new WireGuardLog(null, "WG.Tcp");
             _seqNum = (uint)Random.Shared.Next(100000, int.MaxValue);
             _cwnd = 10L * DefaultMss;
 
@@ -224,7 +226,11 @@ namespace ProxyMapService.Proxy.WireGuard
             // FIX: a retransmitted SYN-ACK means our final handshake ACK was lost: acknowledge again.
             if ((flags & SYN) != 0)
             {
-                if ((flags & ACK) != 0) SendAckInBackground();
+                if ((flags & ACK) != 0)
+                {
+                    _log.Debug("Peer retransmitted SYN-ACK; our final handshake ACK was lost and is re-sent.");
+                    SendAckInBackground();
+                }
                 return;
             }
 
@@ -345,6 +351,7 @@ namespace ProxyMapService.Proxy.WireGuard
             }
             if (!accept) return;
 
+            _log.Warning("Connection reset (RST) by the remote peer.");
             FailStream(new IOException("TCP connection was forcibly reset by the remote peer (RST)."));
         }
 
@@ -534,8 +541,15 @@ namespace ProxyMapService.Proxy.WireGuard
             {
                 await SendSegmentAsync(flags, seq, payload, null, CancellationToken.None);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                // FIX: failures are observed here instead of becoming unobserved task exceptions; the retransmission
+                // machinery / the peer recovers from a lost segment. Logging matters: swallowed send errors (expired
+                // session, message limit, socket failure) would otherwise surface only much later as a misleading
+                // "did not acknowledge" TimeoutException. Throttled because every retransmission of every stream
+                // would repeat the same error until the stream is torn down.
+                _log.ErrorThrottled("sendFailed", 5_000,
+                    $"Sending a TCP segment failed and was dropped ({ex.GetType().Name}: {ex.Message}); retransmission will keep retrying.");
             }
         }
 
@@ -680,7 +694,10 @@ namespace ProxyMapService.Proxy.WireGuard
                             // _rtoMs up to the cap. Now a small ACK probe is sent on a fixed interval regardless of pending
                             // data: it never burns retries and never inflates the RTO.
                             if (_zeroWindowStartTicks == 0)
+                            {
                                 _zeroWindowStartTicks = now;
+                                _log.DebugThrottled("zeroWindowStart", 30_000, "Peer advertised a zero window; persist probing started.");
+                            }
 
                             if (now - _lastProbeTicks >= ZeroWindowProbeMs)
                             {
@@ -688,6 +705,7 @@ namespace ProxyMapService.Proxy.WireGuard
                                 {
                                     // The peer has kept its window closed for far too long: it is gone or wedged.
                                     fatal = new TimeoutException($"The remote peer kept its TCP receive window closed for more than {ZeroWindowGiveUpMs / 1000} seconds.");
+                                    _log.Warning($"Aborting TCP stream: {fatal.Message}");
                                 }
                                 else
                                 {
@@ -708,7 +726,10 @@ namespace ProxyMapService.Proxy.WireGuard
                             if (head != null && now - head.LastSentTicks >= _rtoMs)
                             {
                                 if (head.Retries >= MaxRetries)
+                                {
                                     fatal = new TimeoutException($"The remote peer did not acknowledge receipt of TCP packets after {MaxRetries} attempts.");
+                                    _log.Warning($"Aborting TCP stream: {fatal.Message}");
+                                }
                                 else
                                     head.Retries++;
 
@@ -803,6 +824,7 @@ namespace ProxyMapService.Proxy.WireGuard
             finally
             {
                 // FIX: cleanup always runs, even if sending the FIN failed.
+                _log.Debug("Stream disposed.");
                 try { _streamCts.Cancel(); } catch (ObjectDisposedException) { }
                 _stack.UnregisterStream(_key, this);
                 _rxChannel.Writer.TryComplete();
