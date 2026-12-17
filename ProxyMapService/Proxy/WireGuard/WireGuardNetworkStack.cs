@@ -29,6 +29,10 @@ namespace ProxyMapService.Proxy.WireGuard
         private int _nextPort = Random.Shared.Next(20000, 55000);
         private int _disposed;
         private readonly WireGuardLog _log;
+        private readonly object _rstSync = new();
+        private long _rstWindowStartTicks;
+        private int _rstWindowCount;
+        private const int MassResetThreshold = 10;
         private readonly ConcurrentDictionary<(ushort LocalPort, ushort TransactionId), PendingDns> _pendingDnsQueries = new();
 
         public WireGuardNetworkStack(WireGuardTunnel tunnel, IPAddress localIp, IWireGuardLogger? logger = null)
@@ -96,6 +100,29 @@ namespace ProxyMapService.Proxy.WireGuard
         // FIX: remove the entry only if it still belongs to this stream (a duplicate-port candidate must not evict a live connection).
         internal void UnregisterStream(TcpConnectionKey key, WireGuardTcpStream stream)
             => _connections.TryRemove(new KeyValuePair<TcpConnectionKey, WireGuardTcpStream>(key, stream));
+
+        /// <summary>
+        /// Records an accepted peer RST. Returns true while individual stream warnings should still be logged;
+        /// during a mass-reset storm (many different connections RST-ed within one second) individual lines are
+        /// suppressed in favor of a single summary — a mass reset means the upstream path or NAT state was lost
+        /// (gateway/WAN flap, conntrack flush), not an ordinary per-connection failure.
+        /// </summary>
+        internal bool OnPeerResetReceived()
+        {
+            lock (_rstSync)
+            {
+                var now = Environment.TickCount64;
+                if (now - _rstWindowStartTicks > 1000)
+                {
+                    _rstWindowStartTicks = now;
+                    _rstWindowCount = 0;
+                }
+                _rstWindowCount++;
+                if (_rstWindowCount == MassResetThreshold)
+                    _log.Warning($"Mass connection reset: {MassResetThreshold}+ streams received RST within one second. The upstream path or NAT state was likely reset (gateway/WAN flap or conntrack flush) — every connection through the tunnel is affected.");
+                return _rstWindowCount < MassResetThreshold;
+            }
+        }
 
         private async Task ReceiveLoopAsync()
         {

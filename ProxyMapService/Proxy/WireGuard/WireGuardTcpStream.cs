@@ -362,7 +362,11 @@ namespace ProxyMapService.Proxy.WireGuard
             }
             if (!accept) return;
 
-            _log.Warning("Connection reset (RST) by the remote peer.");
+            // During a mass-reset storm the stack replaces per-stream warnings with a single summary line.
+            if (_stack.OnPeerResetReceived())
+                _log.Warning("Connection reset (RST) by the remote peer.");
+            else
+                _log.Debug("Connection reset (RST) by the remote peer (mass-reset storm in progress).");
             FailStream(new IOException("TCP connection was forcibly reset by the remote peer (RST)."));
         }
 
