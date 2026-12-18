@@ -89,6 +89,7 @@ namespace ProxyMapService.Proxy.WireGuard
                     cfg.ClientPrivateKey,
                     cfg.ServerPublicKey,
                     cfg.PresharedKey,
+                    cfg.AwgOptions,
                     tunnelLogger
                 );
 

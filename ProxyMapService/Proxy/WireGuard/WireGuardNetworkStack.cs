@@ -35,6 +35,8 @@ namespace ProxyMapService.Proxy.WireGuard
         private const int MassResetThreshold = 10;
         private readonly ConcurrentDictionary<(ushort LocalPort, ushort TransactionId), PendingDns> _pendingDnsQueries = new();
 
+        internal int Mss => _tunnel.Mtu - 60;
+
         public WireGuardNetworkStack(WireGuardTunnel tunnel, IPAddress localIp, IWireGuardLogger? logger = null)
         {
             _tunnel = tunnel;

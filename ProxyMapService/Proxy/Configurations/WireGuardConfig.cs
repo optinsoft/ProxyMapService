@@ -1,4 +1,6 @@
-﻿namespace ProxyMapService.Proxy.Configurations
+﻿using ProxyMapService.Proxy.WireGuard;
+
+namespace ProxyMapService.Proxy.Configurations
 {
     public class WireGuardConfig
     {
@@ -8,5 +10,6 @@
         public required string ServerPublicKey { get; set; }
         public string? PresharedKey { get; set; }
         public DnsConfig? Dns { get; set; }
+        public AwgOptions? AwgOptions { get; set; }
     }
 }

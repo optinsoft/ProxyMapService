@@ -35,7 +35,8 @@ namespace ProxyMapService.Proxy.WireGuard
         private bool _finSent;
         private uint _peerWindow = 65535;   // peer's advertised window in bytes (already scaled)
         private int _sndShift;              // peer's window scale
-        private int _mss = DefaultMss;
+        private readonly int _defaultMss;
+        private int _mss;
         private long _cwnd;
         private long _ssthresh = long.MaxValue / 4;
         private int _dupAcks;
@@ -77,7 +78,6 @@ namespace ProxyMapService.Proxy.WireGuard
         // TCP flags.
         private const byte FIN = 0x01, SYN = 0x02, RST = 0x04, PSH = 0x08, ACK = 0x10;
 
-        private const int DefaultMss = 1360;
         private const int RecvBufferLimit = 1 << 20;     // 1 MiB of receive buffering per connection
         private const int RcvWindowShift = 4;            // 65535 << 4 ~= RecvBufferLimit
         private const long MaxCwnd = 8L << 20;
@@ -96,7 +96,9 @@ namespace ProxyMapService.Proxy.WireGuard
             _key = key;
             _log = log ?? new WireGuardLog(null, "WG.Tcp");
             _seqNum = (uint)Random.Shared.Next(100000, int.MaxValue);
-            _cwnd = 10L * DefaultMss;
+            _defaultMss = stack.Mss;
+            _mss = _defaultMss;
+            _cwnd = 10L * _defaultMss;
 
             // Observe a possible failure of the handshake TCS so it never surfaces as an unobserved task exception.
             _ = _synAckTcs.Task.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
@@ -121,7 +123,7 @@ namespace ProxyMapService.Proxy.WireGuard
             // FIX: the SYN now carries MSS (1360) and window-scale options. Without the MSS option peers assume 536 bytes.
             byte[] synOptions =
             {
-                2, 4, DefaultMss >> 8, DefaultMss & 0xFF,   // MSS
+                2, 4, (byte)(_defaultMss >> 8), (byte)(_defaultMss & 0xFF),   // MSS
                 1,                                          // NOP
                 3, 3, RcvWindowShift                        // window scale
             };
@@ -500,7 +502,7 @@ namespace ProxyMapService.Proxy.WireGuard
                 i += len;
             }
 
-            _mss = Math.Min(DefaultMss, peerMss > 0 ? peerMss : 536);
+            _mss = Math.Min(_defaultMss, peerMss > 0 ? peerMss : 536);
             // Window scaling is only active if both sides offered it.
             _sndShift = wsSeen ? shift : 0;
             _rcvShift = wsSeen ? RcvWindowShift : 0;

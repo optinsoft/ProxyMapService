@@ -87,10 +87,24 @@ namespace ProxyMapService.Proxy.WireGuard
         private int _handshakeCount;
         public event Action<uint, uint, int>? OnRekeyCompleted; // (OldLocalIndex, NewLocalIndex, HandshakeNumber)
 
-        public WireGuardTunnel(string serverIp, int serverPort, string clientPrivKeyBase64, string serverPubKeyBase64, string? pskBase64 = null, IWireGuardLogger? logger = null)
+        private readonly AwgOptions _awg;
+        private readonly AwgTemplate?[] _awgTemplates;
+        private int _awgCounter;
+
+        public WireGuardTunnel(string serverIp, int serverPort, string clientPrivKeyBase64, string serverPubKeyBase64, 
+            string? pskBase64 = null, AwgOptions? awgOptions = null, IWireGuardLogger? logger = null)
         {
             if (!System.Security.Cryptography.ChaCha20Poly1305.IsSupported)
                 throw new PlatformNotSupportedException("ChaCha20-Poly1305 is not supported on this platform.");
+
+            awgOptions ??= new AwgOptions();
+            awgOptions.Validate();
+            _awgTemplates = awgOptions.ParseTemplates();
+            _awg = awgOptions.Snapshot();
+
+            Mtu = 1420 - _awg.S4;
+            if (Mtu < 576)
+                throw new ArgumentException("S4 is too large: the tunnel MTU would drop below 576.", nameof(awgOptions));
 
             _log = new WireGuardLog(logger, "WG.Tunnel");
             _lastInboundPacketTicks = Environment.TickCount64;
@@ -217,7 +231,7 @@ namespace ProxyMapService.Proxy.WireGuard
                 uint localIndex = (uint)RandomNumberGenerator.GetInt32(1, int.MaxValue);
 
                 byte[] packet = new byte[148];
-                packet[0] = 1; // Handshake Initiation
+                BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(0, 4), _awg.H1); // Handshake Initiation
                 BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(4, 4), localIndex);
                 ephPub.CopyTo(packet, 8);
 
@@ -259,7 +273,9 @@ namespace ProxyMapService.Proxy.WireGuard
                 };
                 _pendingHandshake = pending;
 
-                await _udp.SendAsync(packet, ct);
+                await SendPreHandshakePacketsAsync(ct);
+
+                await _udp.SendAsync(WithPrefix(_awg.S1, packet), ct);
 
                 // Wait for a response within REKEY_TIMEOUT (5 seconds + up to 333 ms jitter, as in the reference implementation).
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -281,7 +297,7 @@ namespace ProxyMapService.Proxy.WireGuard
                         throw new ObjectDisposedException(nameof(WireGuardTunnel));
                     }
 
-                    if (resp[0] == 3)
+                    if (resp.Length == 64)
                         return HandshakeOutcome.CookieReceived;
 
                     // FIX: fully validate the response here; an invalid (forged/corrupted) one is ignored and we keep waiting.
@@ -301,6 +317,32 @@ namespace ProxyMapService.Proxy.WireGuard
             finally
             {
                 CryptographicOperations.ZeroMemory(ephPriv);
+            }
+        }
+
+        private async Task SendPreHandshakePacketsAsync(CancellationToken ct)
+        {
+            try
+            {
+                uint now = (uint)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+                foreach (var t in _awgTemplates)
+                {
+                    if (t == null) continue;
+                    uint counter = unchecked((uint)Interlocked.Increment(ref _awgCounter));
+                    await _udp.SendAsync(t.Build(counter, now), ct);
+                }
+
+                for (int i = 0; i < _awg.Jc; i++)
+                {
+                    byte[] junk = new byte[RandomNumberGenerator.GetInt32(_awg.Jmin, _awg.Jmax + 1)];
+                    RandomNumberGenerator.Fill(junk);
+                    await _udp.SendAsync(junk, ct);
+                }
+            }
+            catch (SocketException ex)
+            {
+                _log.Debug($"Pre-handshake packet send failed (ignored): {ex.SocketErrorCode}");
             }
         }
 
@@ -394,11 +436,14 @@ namespace ProxyMapService.Proxy.WireGuard
 
             byte[] encrypted = EncryptChaCha20Poly1305(session.SendKey, counter, padded, Array.Empty<byte>());
 
-            byte[] transportPacket = new byte[16 + encrypted.Length];
-            transportPacket[0] = 4; // Transport Data
-            BinaryPrimitives.WriteUInt32LittleEndian(transportPacket.AsSpan(4, 4), session.RemoteIndex);
-            BinaryPrimitives.WriteUInt64LittleEndian(transportPacket.AsSpan(8, 8), counter);
-            encrypted.CopyTo(transportPacket, 16);
+            int s4 = _awg.S4;
+            byte[] transportPacket = new byte[s4 + 16 + encrypted.Length];
+            if (s4 > 0) RandomNumberGenerator.Fill(transportPacket.AsSpan(0, s4));
+
+            BinaryPrimitives.WriteUInt32LittleEndian(transportPacket.AsSpan(s4, 4), _awg.H4); // Transport Data
+            BinaryPrimitives.WriteUInt32LittleEndian(transportPacket.AsSpan(s4 + 4, 4), session.RemoteIndex);
+            BinaryPrimitives.WriteUInt64LittleEndian(transportPacket.AsSpan(s4 + 8, 8), counter);
+            encrypted.CopyTo(transportPacket, s4 + 16);
 
             await _udp.SendAsync(transportPacket, ct);
         }
@@ -437,15 +482,15 @@ namespace ProxyMapService.Proxy.WireGuard
             }
         }
 
-        private void HandlePacket(byte[] buf)
+        private void HandlePacket(byte[] raw)
         {
-            if (buf.Length < 4) return;
+            if (raw.Length < 4) return;
 
             Volatile.Write(ref _lastInboundPacketTicks, Environment.TickCount64);
 
-            byte msgType = buf[0];
+            if (!TryClassify(raw, out var kind, out var buf)) return;   // trash / unknown
 
-            if (msgType == 2 && buf.Length == 92) // Handshake Response
+            if (kind == MsgKind.Response) // Handshake Response
             {
                 uint receiverIdx = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(8, 4));
                 var pending = _pendingHandshake;
@@ -455,7 +500,7 @@ namespace ProxyMapService.Proxy.WireGuard
                     pending.Responses.Writer.TryWrite(buf);
                 }
             }
-            else if (msgType == 3 && buf.Length == 64) // Cookie Reply
+            else if (kind == MsgKind.Cookie) // Cookie Reply
             {
                 uint receiverIdx = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(4, 4));
                 var pending = _pendingHandshake;
@@ -479,7 +524,7 @@ namespace ProxyMapService.Proxy.WireGuard
                     }
                 }
             }
-            else if (msgType == 4 && buf.Length >= 32) // Transport Data
+            else if (kind == MsgKind.Transport) // Transport Data
             {
                 uint receiverIdx = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(4, 4));
                 ulong counter = BinaryPrimitives.ReadUInt64LittleEndian(buf.AsSpan(8, 8));
@@ -537,7 +582,7 @@ namespace ProxyMapService.Proxy.WireGuard
                     }
                 }
             }
-            else if (msgType == 1 && buf.Length == 148) // Handshake Initiation (from the server)
+            else if (kind == MsgKind.Initiation) // Handshake Initiation (from the server)
             {
                 // This client implements the initiator role only. When the server initiates a rekey, it switches to the
                 // new session immediately after its Response, so every packet it sends (including TCP ACKs) becomes
@@ -821,6 +866,35 @@ namespace ProxyMapService.Proxy.WireGuard
             Buffer.BlockCopy(a, 0, res, 0, a.Length);
             Buffer.BlockCopy(b, 0, res, a.Length, b.Length);
             return res;
+        }
+        #endregion
+
+        #region Awg helpers
+        private enum MsgKind { Unknown, Initiation, Response, Cookie, Transport }
+
+        private static byte[] WithPrefix(int s, byte[] msg)
+        {
+            if (s == 0) return msg;
+            byte[] r = new byte[s + msg.Length];
+            RandomNumberGenerator.Fill(r.AsSpan(0, s));
+            msg.CopyTo(r, s);
+            return r;
+        }
+
+        private static byte[] Strip(byte[] raw, int s) => s == 0 ? raw : raw.AsSpan(s).ToArray();
+
+        private static bool Is(byte[] raw, int s, int size, bool exact, uint h)
+            => (exact ? raw.Length == s + size : raw.Length >= s + size)
+               && BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(s, 4)) == h;
+
+        private bool TryClassify(byte[] raw, out MsgKind kind, out byte[] msg)
+        {
+            var o = _awg;
+            if (Is(raw, o.S2, 92, true, o.H2)) { kind = MsgKind.Response; msg = Strip(raw, o.S2); return true; }
+            if (Is(raw, o.S3, 64, true, o.H3)) { kind = MsgKind.Cookie; msg = Strip(raw, o.S3); return true; }
+            if (Is(raw, o.S1, 148, true, o.H1)) { kind = MsgKind.Initiation; msg = Strip(raw, o.S1); return true; }
+            if (Is(raw, o.S4, 32, false, o.H4)) { kind = MsgKind.Transport; msg = Strip(raw, o.S4); return true; }
+            kind = MsgKind.Unknown; msg = raw; return false;
         }
         #endregion
     }
