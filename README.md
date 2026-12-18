@@ -324,6 +324,99 @@ Notes:
 
 ---
 
+## WireGuard and AmneziaWG Tunnels
+
+Proxy Map Service can route the outgoing traffic of a mapping — or of individual hosts — through a **WireGuard** or **AmneziaWG** tunnel. The protocol stack is implemented entirely in userspace: no WireGuard kernel module or external tools are required. The service performs the Noise IK handshake itself (Curve25519, ChaCha20-Poly1305, BLAKE2s) — Curve25519 key agreement and the BLAKE2s hash are provided by [BouncyCastle.Cryptography](https://www.bouncycastle.org/csharp/), while ChaCha20-Poly1305 uses the hardware-accelerated .NET `System.Security.Cryptography` implementation., rekeys the session before it expires, verifies the response MAC, sends and accepts cookie replies when the server is under load, and enforces an 8192-packet anti-replay window. On top of the tunnel it runs its own user-space TCP/IP stack (MSS, window scaling, congestion control, zero-window probing, the RFC 793 persist timer), so every proxied connection is a regular TCP connection inside the tunnel.
+
+Both protocols are configured the same way: without the extended `AwgOptions` (`Jc`, `Jmin`, `Jmax`, `S1`–`S4`, `H1`–`H4`, `I1`–`I5`) the tunnel speaks plain **WireGuard**; when these parameters are set, it speaks **AmneziaWG** — junk packets before the handshake messages, transport padding and obfuscated message types are produced exactly as AmneziaWG does.
+
+### Configuring Tunnels
+
+Tunnels are defined in the top-level `WireGuardTunnels` section as a name → settings dictionary. A mapping selects its tunnel with the `WireGuardTunnel` option (at the top level of a `ProxyMappings` entry), and a `HostRule` can override it per host:
+
+```json
+"WireGuardTunnels": {
+	"awg1": {
+		"Endpoint": "198.51.100.10:51820",
+		"ClientAddress": "10.8.0.2",
+		"ClientPrivateKey": "<base64 client private key>",
+		"ServerPublicKey": "<base64 server public key>",
+		"PresharedKey": "<optional base64 preshared key>",
+		"Dns": { "Servers": ["10.8.0.1"] },
+		"AwgOptions": {
+			"Jc": 4, "Jmin": 40, "Jmax": 70,
+			"S1": 15, "S2": 30,
+			"H1": 1234567, "H2": 2345678, "H3": 3456789, "H4": 4567890,
+			"I1": "<rc 10><rd 5><t>", "I2": "<b 0xAABBCCDD><t>", "I3": "<r 20><t>", "I4": "", "I5": ""
+		}
+	}
+},
+"ProxyMappings": [
+	{
+		"WireGuardTunnel": "awg1",
+		"Listen": {
+			"Port": 5001,
+			"Action": "Bypass",
+			"DecryptSSL": false
+		}
+	}
+]
+```
+
+| Option | Meaning |
+|---|---|
+| `ConfigFile` | optional path to a standard `.conf` tunnel file (see below); values from the file take precedence over the ones set here |
+| `Endpoint` | the tunnel server as `IP:Port` (a hostname is not accepted — resolve it beforehand or let `ConfigFile` supply it); required unless set in `ConfigFile` |
+| `ClientAddress` | the tunnel-side IP address of this client, e.g. `10.8.0.2` (without the `/32` suffix) |
+| `ClientPrivateKey` | the client private key (Base64) |
+| `ServerPublicKey` | the peer (server) public key (Base64) |
+| `PresharedKey` | optional pre-shared key (Base64) |
+| `Dns` | DNS settings for resolving hostnames **through the tunnel** (see below) |
+| `AwgOptions` | AmneziaWG extended parameters — omit for plain WireGuard (see below) |
+
+`Endpoint`, `ClientAddress`, `ClientPrivateKey` and `ServerPublicKey` are mandatory (in `appsettings.json` or in `ConfigFile`). The tunnel is created lazily on the first connection through it and is then reused: the handshake is retried on demand, the session is rekeyed before it expires (every 2 minutes by default), and cookie replies are used when the server responds with one under load.
+
+### Loading a Standard .conf File
+
+`ConfigFile` points to a standard WireGuard configuration file (an **absolute** path is required). The `[Interface]` keys `PrivateKey` and `Address` and the `[Peer]` keys `PublicKey`, `PresharedKey` and `Endpoint` fill in the corresponding settings, and AmneziaWG parameters (`Jc`, `Jmin`, `Jmax`, `S1`–`S4`, `H1`–`H4`, `I1`–`I5`) in the `[Interface]` section enable AmneziaWG automatically. Values found in the file take precedence over the values in `appsettings.json`. Only one `[Peer]` section is supported; `ListenPort`, `MTU`, `DNS`, `Table`, `PreUp`/`PostUp` and similar wg-quick keys are ignored (the MTU is fixed at 1420 minus the `S4` padding). On Linux the service logs a warning when the file is readable by group/others — `chmod 600` the file to silence it.
+
+### AwgOptions (AmneziaWG Parameters)
+
+| Option | Meaning |
+|---|---|
+| `Jc` | the number of junk packets sent before each handshake message (0–128; `0` disables junk packets) |
+| `Jmin` / `Jmax` | the size range of a junk packet (required when `Jc > 0`, `Jmin ≤ Jmax`, up to 1280 bytes) |
+| `S1` / `S2` / `S3` | padding added to the handshake initiation, response and cookie reply messages |
+| `S4` | padding of transport data packets (0–32); the tunnel MTU is reduced to `1420 − S4` |
+| `H1`–`H4` | replacement message types for handshake initiation, response, cookie reply and transport data (must be pairwise distinct) |
+| `I1`–`I5` | templates of the packets sent before the handshake (see below) |
+
+The parameters must mirror the server configuration; they are validated at startup: when `Jc > 0` both `Jmin` and `Jmax` must be positive with `Jmin ≤ Jmax`, the total sizes of the three handshake message types must differ from each other, and `H1`–`H4` must be pairwise distinct.
+
+The `I1`–`I5` values are packet templates built from tags:
+
+* `<b 0xAABB..>` — fixed bytes (an even number of hex digits);
+* `<r N>` — `N` random bytes;
+* `<rc N>` — `N` random letters;
+* `<rd N>` — `N` random digits;
+* `<t>` — the current unix timestamp;
+* `<c>` — a monotonically increasing counter.
+
+Random fields are regenerated for every packet; the total template size must not exceed 1280 bytes.
+
+### DNS Through the Tunnel
+
+Hostnames of connections routed through a tunnel are resolved with raw UDP DNS queries **inside the tunnel**, so names that are only resolvable from the tunnel network (split-horizon setups) work as expected. The tunnel's `Dns` section overrides the global DNS settings (`Servers`, `IncludeIpv6`, `Ipv4First`, `FailurePenaltySeconds`, `MinCacheTtlSeconds`, `MaxCacheTtlSeconds`); when no DNS server is configured at all (neither in the tunnel nor in the global settings), the tunnel refuses to start.
+
+### Selection, Precedence and Notes
+
+* `ProxyMapping.WireGuardTunnel` applies to all outgoing connections of the mapping — including the connection to the upstream proxy server, so a tunnel and a proxy can be **chained** (client → tunnel → proxy → target).
+* `HostRule.WireGuardTunnel` overrides the mapping value for the matching host (applied when the rule matches and its action is not `Deny`); when the rule does not set it, the mapping value is inherited.
+* ChaCha20-Poly1305 hardware support is required; on platforms without it the tunnel fails with `PlatformNotSupportedException`.
+* `DetailedLogging:LogWireGuard` (`false` by default) turns on detailed WireGuard diagnostics in the Event Log.
+
+---
+
 ## Session API
 
 The Session API is a small HTTP + WebSocket API served by the proxy itself on a dedicated hostname. Requests addressed to this hostname are intercepted by the proxy and never reach the upstream server. It lets an external program manage **proxy sessions** (see *Sessions and Username Parameters* below) and watch the traffic passing through the proxy.
@@ -425,7 +518,7 @@ The proxy keeps **one current session per mapping**: a session id, its expiry ti
 
 The building blocks:
 
-* **`Listen.StickyProxyLifetime`** (minutes, `0` = off) — enables sticky sessions: a session id (8 random letters by default) is generated once and reused until the lifetime expires.
+* **`SessionAPI.StickyProxyLifetime`** (minutes, `0` = off, the global default) — enables sticky sessions: a session id (8 random letters by default) is generated once and reused until the lifetime expires. An individual mapping can override the global value with the optional `Listen.StickyProxyLifetime` option.
 * **`Authentication.ParseUsernameParameters`** — the username the client presents to the proxy is parsed as `account-key1-value1-key2-value2...`; the first part (`account`) is used for verification, the rest become parameter values available to the session.
 * **Username parameters** (`ProxyServer.UsernameParameters` and `Authentication.UsernameParameters`) — each parameter is appended to the upstream proxy username as `username-name-value`. A parameter is configured as `{ "Name": "...", "Value": "...", "Default": "...", "SessionId": false, "SessionTime": false }` where:
 	* `Value` starting with `$` references another parameter by name (e.g. one parsed from the client's username or provided via the Session API);
