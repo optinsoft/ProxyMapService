@@ -68,6 +68,18 @@ namespace ProxyMapService.Proxy.WireGuard
                 if (!_configs.TryGetValue(tunnelName, out var cfg))
                     throw new KeyNotFoundException($"WireGuard tunnel configuration '{tunnelName}' not found in appsettings.json.");
 
+                if (!string.IsNullOrWhiteSpace(cfg.ConfigFile))
+                {
+                    WarnIfReadableByOthers(cfg.ConfigFile);
+                    WireGuardConfFile.Load(cfg.ConfigFile).ApplyTo(cfg);
+                }
+
+                if (string.IsNullOrWhiteSpace(cfg.Endpoint) || string.IsNullOrWhiteSpace(cfg.ClientPrivateKey)
+                    || string.IsNullOrWhiteSpace(cfg.ServerPublicKey) || string.IsNullOrWhiteSpace(cfg.ClientAddress))
+                {
+                    throw new InvalidOperationException($"Tunnel '{tunnelName}' is incomplete: Endpoint, ClientAddress, ClientPrivateKey and ServerPublicKey are required (in appsettings or in ConfigFile).");
+                }
+
                 // Parse Endpoint ("IP:Port")
                 var endpointParts = cfg.Endpoint.Split(':');
                 if (endpointParts.Length != 2 || !int.TryParse(endpointParts[1], out int serverPort))
@@ -173,6 +185,15 @@ namespace ProxyMapService.Proxy.WireGuard
             }
 
             return result;
+        }
+
+        private void WarnIfReadableByOthers(string path)
+        {
+            if (OperatingSystem.IsWindows() || !File.Exists(path)) return;
+            var others = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
+                       | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+            if ((File.GetUnixFileMode(path) & others) != 0)
+                _logger?.LogWarning("WireGuard config file '{Path}' is accessible by other users; run: chmod 600 {Path}", path, path);
         }
 
         public async ValueTask DisposeAsync()
