@@ -616,8 +616,8 @@ Set the `TlsRecordSplit` option in the `Listen` section of a `ProxyMappings` ent
 
 The value is a comma-separated list of split positions, each in the syntax `offset[:repeats:skip][+flag1[flag2]]`:
 
-* `offset` — split position relative to the start of the ClientHello (the TLS record payload, without the 5-byte record header); a negative offset without flags counts from the end of the ClientHello;
-* `repeats:skip` — optional; repeat the split `repeats` times with a `skip` byte step (e.g. `1:3:5` splits at positions 1, 6 and 11);
+* `offset` — split position relative to the start of the ClientHello (the TLS record payload, without the 5-byte record header); a negative offset without flags counts from the end of the ClientHello; instead of a single number a **range** `min-max` can be given (e.g. `2-5`) — the position is then chosen randomly within the range for every ClientHello;
+* `repeats:skip` — optional; repeat the split `repeats` times with a `skip` byte step (e.g. `1:3:5` splits at positions 1, 6 and 11); `skip` can also be a **range** `min-max` — a random step within the range is chosen for every repetition; use `*` as `repeats` to keep splitting with the given step **until the end of the payload** (with `+s` — until the end of the SNI hostname);
 * flags:
   * `+s` — offset from the start of the SNI hostname;
   * `+e` — offset from the end of the ClientHello (with `+s` — from the end of the SNI hostname);
@@ -629,7 +629,10 @@ Examples:
 * `"1"` — split after the first byte of the ClientHello;
 * `"3+s"` — split 3 bytes after the start of the SNI hostname;
 * `"0+sm"` — split in the middle of the SNI hostname;
-* `"-5"` — split 5 bytes before the end of the ClientHello.
+* `"-5"` — split 5 bytes before the end of the ClientHello;
+* `"2-3:1"` — split after 2 or 3 bytes of the ClientHello (chosen randomly per connection);
+* `"2:*:2-3"` — split the whole ClientHello into records of 2–3 bytes with a random step;
+* `"2-3:*:2-3"` — start with a random offset of 2–3 bytes, then keep splitting with a random step of 2–3 bytes until the end of the payload.
 
 The setting can be overridden per host via a `HostRule` (`"TlsRecordSplit": "..."` next to `DecryptSSL`); when the rule does not set it, the `Listen` value is inherited.
 
@@ -641,4 +644,7 @@ The setting can be overridden per host via a `HostRule` (`"TlsRecordSplit": "...
 * Each resulting TLS record is written separately, so DPI sees them as distinct packets rather than one reassembled ClientHello.
 * Only the first TLS record (the ClientHello) is split; all subsequent records pass through unchanged.
 * If the specification resolves to nothing to split (e.g. all positions reference the SNI hostname but the record has none, or a position falls on the record boundary), the record is sent as-is.
+* Random ranges (`min-max` offsets and skips) are re-resolved for every TLS record, so the fragmentation pattern differs from connection to connection — which makes split-based classification harder for DPI as well.
+* With `+s` (without `+e`) repeated splitting never leaves the SNI hostname: it stops as soon as the next position reaches the end of the hostname.
+* Invalid specifications (a range with `min > max`, a non-numeric range, `repeats` or `skip` less than 1) are rejected with an error at startup.
 * When the split is active, the proxy logs it at debug level (enable TlsHandshakeLog to see it).
