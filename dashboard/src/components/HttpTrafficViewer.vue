@@ -357,7 +357,7 @@ const filteredTransactions = computed<MergedTrafficEntry[]>(() => {
               v-for="(tx, index) in filteredTransactions" 
               :key="tx.id"
               :data-row-number="index + 1"
-              :class="{ 'active-row': selectedId === tx.id }"
+              :class="{ 'active-row': selectedId === tx.id, 'pending-row': !tx.completed }"
               @click="selectRow(tx.id)"
             >
               <td
@@ -629,6 +629,11 @@ const filteredTransactions = computed<MergedTrafficEntry[]>(() => {
 
 .traffic-table td { padding: 8px 10px; border-bottom: 1px solid #2d2d2d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .traffic-table tbody tr:hover { background-color: #2a2a2a; }
+.traffic-table tbody tr.pending-row:not(.active-row) { color: #6a6a6a; }
+.traffic-table tbody tr.pending-row:not(.active-row) td { color: inherit; }
+.traffic-table tbody tr.pending-row:not(.active-row) .cell-time { color: #5a5a5a; }
+.traffic-table tbody tr.pending-row:not(.active-row) .route-badge { opacity: 0.55; }
+.traffic-table tbody tr.pending-row:not(.active-row) .status-tag.status-pending { color: #8a8a8a; font-style: italic; }
 .traffic-table tbody tr.active-row { background-color: #094771 !important; color: #fff; }
 
 .empty-row { text-align: center; color: #666; padding: 40px !important; font-style: italic; }
