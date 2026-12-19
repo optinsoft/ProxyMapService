@@ -10,6 +10,7 @@
         string? Inbound { get; }
         string? Mode { get; }
         string? Route { get; }
+        string? Transport { get; }
         string? TargetHost { get; }
         bool ClientHttp2 { get; }
         bool TargetHttp2 { get; }

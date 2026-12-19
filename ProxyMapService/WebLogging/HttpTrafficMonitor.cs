@@ -52,6 +52,7 @@ namespace ProxyMapService.WebLogging
             var inbound = loggersProvider.Inbound;
             var mode = loggersProvider.Mode;
             var route = loggersProvider.Route;
+            var transport = loggersProvider.Transport;
             var targetHost = loggersProvider.TargetHost;            
             var clientHttp2 = loggersProvider.ClientHttp2;
             var targetHttp2 = loggersProvider.TargetHttp2;
@@ -65,6 +66,7 @@ namespace ProxyMapService.WebLogging
                     responseDto.Inbound = inbound;
                     responseDto.Mode = mode;
                     responseDto.Route = route;
+                    responseDto.Transport = transport;
                     responseDto.TargetHost = targetHost;
                     websocketLogService.QueueMessage(new HttpResponseMessageEntry(responseDto));
                 }
@@ -76,6 +78,7 @@ namespace ProxyMapService.WebLogging
                     requestDto.Inbound = inbound;
                     requestDto.Mode = mode;
                     requestDto.Route = route;
+                    requestDto.Transport = transport;
                     requestDto.TargetHost = targetHost;
                     websocketLogService.QueueMessage(new HttpRequestMessageEntry(requestDto));
                 }

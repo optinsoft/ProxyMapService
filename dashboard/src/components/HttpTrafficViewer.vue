@@ -381,7 +381,7 @@ const filteredTransactions = computed<MergedTrafficEntry[]>(() => {
                       {
                         direct: 'route-direct',
                         file: 'route-file'
-                      }[tx.route.toLowerCase()] || 'route-proxy'
+                      }[tx.route.toLowerCase().split(' ').pop()!] || 'route-proxy'
                     ]"
                   >
                     {{ tx.route }}

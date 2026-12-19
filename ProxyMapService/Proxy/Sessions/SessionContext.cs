@@ -289,14 +289,15 @@ namespace ProxyMapService.Proxy.Sessions
             get
             {
                 string cachePrefix = CachedReply ? "(cache) " : "";
+                string transportPrefix = (Transport != null) ? $"[{Transport}] " : "";
                 switch (ProxyServer?.ProxyType)
                 {
                     case ProxyType.Http:
-                        return $"{cachePrefix}http://{ProxyServer.Host}:{ProxyServer.Port}";
+                        return $"{transportPrefix}{cachePrefix}http://{ProxyServer.Host}:{ProxyServer.Port}";
                     case ProxyType.Socks4:
-                        return $"{cachePrefix}socks4://{ProxyServer.Host}:{ProxyServer.Port}";
+                        return $"{transportPrefix}{cachePrefix}socks4://{ProxyServer.Host}:{ProxyServer.Port}";
                     case ProxyType.Socks5:
-                        return $"{cachePrefix}socks5://{ProxyServer.Host}:{ProxyServer.Port}";
+                        return $"{transportPrefix}{cachePrefix}socks5://{ProxyServer.Host}:{ProxyServer.Port}";
                     default:
                         break;
                 }
@@ -304,18 +305,22 @@ namespace ProxyMapService.Proxy.Sessions
                 switch (HostAction.Value.ActionValue)
                 {
                     case SessionActionEnum.Proxy:
-                        return $"{cachePrefix}proxy";
+                        return $"{transportPrefix}{cachePrefix}proxy";
                     case SessionActionEnum.Bypass:
-                        return $"{cachePrefix}direct";
+                        return $"{transportPrefix}{cachePrefix}direct";
                     case SessionActionEnum.File:
-                        return $"{cachePrefix}file";
+                        return $"{transportPrefix}{cachePrefix}file";
                     case SessionActionEnum.SessionAPI:
-                        return $"{cachePrefix}session api";
+                        return $"{transportPrefix}{cachePrefix}session api";
                     default:
                         //SessionActionEnum.Deny
                         return "deny";
                 }
             }
+        }
+        public string? Transport
+        {
+            get => (WireGuardTunnel != null) ? $"wg:{WireGuardTunnel}" : null;
         }
         public string? TargetHost
         {
