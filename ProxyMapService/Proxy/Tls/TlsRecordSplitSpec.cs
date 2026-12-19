@@ -26,7 +26,13 @@ namespace ProxyMapService.Proxy.Tls
     /// </remarks>
     public sealed class TlsRecordSplitSpec
     {
-        private sealed record SplitPoint(int Offset, int Repeats, int Skip, string Flags);
+        private sealed record SplitPoint(
+            int OffsetMin,
+            int OffsetMax,
+            int? Repeats,
+            int SkipMin,
+            int SkipMax,
+            string Flags);
 
         private readonly List<SplitPoint> _points;
 
@@ -54,6 +60,27 @@ namespace ProxyMapService.Proxy.Tls
 
             return points.Count > 0 ? new TlsRecordSplitSpec(points) : null;
         }
+        
+        private static (int Min, int Max) ParseRange(string value)
+        {
+            if (int.TryParse(value, out int number))
+                return (number, number);
+
+            for (int i = 1; i < value.Length; i++)
+            {
+                if (value[i] != '-')
+                    continue;
+
+                if (int.TryParse(value[..i], out int min) &&
+                    int.TryParse(value[(i + 1)..], out int max) &&
+                    min <= max)
+                {
+                    return (min, max);
+                }
+            }
+
+            throw new FormatException($"Invalid TLS record split range '{value}'.");
+        }
 
         private static SplitPoint ParsePoint(string token)
         {
@@ -66,14 +93,22 @@ namespace ProxyMapService.Proxy.Tls
             }
 
             var parts = token.Split(':');
-            if (!int.TryParse(parts[0], out int offset))
+            if (parts.Length > 3)
             {
-                throw new FormatException($"Invalid TLS record split offset '{parts[0]}'.");
+                throw new FormatException($"Invalid TLS record split point '{token}'.");
             }
 
-            int repeats = parts.Length > 1 ? int.Parse(parts[1]) : 1;
-            int skip = parts.Length > 2 ? int.Parse(parts[2]) : 1;
-            if (repeats < 1 || skip < 1)
+            var (offsetMin, offsetMax) = ParseRange(parts[0]);
+
+            int? repeats = parts.Length > 1 && parts[1] != "*"
+                ? int.Parse(parts[1])
+                : parts.Length > 1 ? null : 1;
+
+            var (skipMin, skipMax) = parts.Length > 2
+                ? ParseRange(parts[2])
+                : (1, 1);
+
+            if (repeats < 1 || skipMin < 1)
             {
                 throw new FormatException($"Invalid TLS record split repeats/skip in '{token}'.");
             }
@@ -83,7 +118,13 @@ namespace ProxyMapService.Proxy.Tls
                 throw new FormatException($"Invalid TLS record split flags '+{flags}'.");
             }
 
-            return new SplitPoint(offset, repeats, skip, flags.ToLowerInvariant());
+            return new SplitPoint(
+                offsetMin,
+                offsetMax, 
+                repeats, 
+                skipMin,
+                skipMax,
+                flags.ToLowerInvariant());
         }
 
         /// <summary>
@@ -126,15 +167,21 @@ namespace ProxyMapService.Proxy.Tls
             int? sniEndPos = sniEnd.HasValue ? sniEnd.Value - 5 : null;
 
             var positions = new List<int>();
+
             foreach (var point in _points)
             {
-                for (int i = 0; i < point.Repeats; i++)
+                int? previousPos = null;
+
+                for (int i = 0; point.Repeats == null || i < point.Repeats; i++)
                 {
-                    int pos = ResolvePosition(point, i, payloadLen, sniPos, sniEndPos);
-                    if (pos > 0 && pos < payloadLen)
-                    {
-                        positions.Add(pos);
-                    }
+                    int pos = ResolvePosition(
+                        point, payloadLen, sniPos, sniEndPos, previousPos);
+
+                    if (pos <= 0 || pos >= payloadLen)
+                        break;
+
+                    positions.Add(pos);
+                    previousPos = pos;
                 }
             }
 
@@ -171,53 +218,74 @@ namespace ProxyMapService.Proxy.Tls
             return result;
         }
 
-        private static int ResolvePosition(SplitPoint point, int iteration, int payloadLen, int? sniPos, int? sniEndPos)
+        private static int ResolvePosition(
+            SplitPoint point, 
+            int payloadLen, 
+            int? sniPos, 
+            int? sniEndPos, 
+            int? previousPos)
         {
             bool hasSni = sniPos.HasValue && sniEndPos.HasValue;
-            int pos = point.Offset + (point.Repeats > 1 ? iteration * point.Skip : 0);
 
-            // A negative offset without flags counts from the end of the message.
-            if (point.Offset < 0 && point.Flags.Length == 0)
+            // SNI is required but unavailable.
+            if (point.Flags.Contains('s') && !hasSni)
             {
-                pos += payloadLen;
+                return -1;
             }
 
-            foreach (var flag in point.Flags)
+            // First position: randomly select the initial offset.
+            if (previousPos == null)
             {
-                switch (flag)
+
+                int pos = (int)Random.Shared.NextInt64(
+                    point.OffsetMin, (long)point.OffsetMax + 1);
+
+                // A negative offset without flags counts from the end of the message.
+                if (pos < 0 && point.Flags.Length == 0)
                 {
-                    case 'n':
-                        break; // zero offset — the position stays absolute
-                    case 's':
-                        if (!hasSni) return -1;
-                        pos += sniPos!.Value;
-                        break;
-                    case 'e':
-                        if (point.Flags.Contains('s'))
-                        {
-                            if (!hasSni) return -1;
-                            pos += sniEndPos!.Value - sniPos!.Value;   // from SNI start to SNI end
-                        }
-                        else
-                        {
-                            pos += payloadLen;
-                        }
-                        break;
-                    case 'm':
-                        if (point.Flags.Contains('s'))
-                        {
-                            if (!hasSni) return -1;
-                            pos += (sniEndPos!.Value - sniPos!.Value) / 2;   // half of the SNI
-                        }
-                        else
-                        {
-                            pos += payloadLen / 2;
-                        }
-                        break;
+                    pos += payloadLen;
                 }
+
+                foreach (var flag in point.Flags)
+                {
+                    switch (flag)
+                    {
+                        case 'n':
+                            break; // zero offset — the position stays absolute
+                        case 's':
+                            pos += sniPos!.Value;
+                            break;
+                        case 'e':
+                            pos += point.Flags.Contains('s')
+                                ? sniEndPos!.Value - sniPos!.Value   // from SNI start to SNI end
+                                : payloadLen;
+                            break;
+                        case 'm':
+                            pos += point.Flags.Contains('s')
+                                ? (sniEndPos!.Value - sniPos!.Value) / 2   // half of the SNI
+                                : payloadLen / 2;
+                            break;
+                    }
+                }
+
+                return pos;
             }
 
-            return pos;
+            // Subsequent positions: randomly select the next step.
+            int skip = (int)Random.Shared.NextInt64(
+                point.SkipMin, (long)point.SkipMax + 1);
+
+            long nextPos = (long)previousPos.Value + skip;
+
+            // With +s the repeated splitting must stay inside the SNI hostname.
+            // (If +e is also set, the start is already the SNI end, so no limit applies.)
+            if (point.Flags.Contains('s') && !point.Flags.Contains('e')
+                && nextPos >= sniEndPos!.Value)
+            {
+                return -1;
+            }
+
+            return nextPos >= payloadLen ? -1 : (int)nextPos;
         }
     }
 }

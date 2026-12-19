@@ -156,6 +156,120 @@ namespace ProxyMapService.Tests
             Assert.Null(spec.BuildSplitRecords(MakeRecord(), null, null));
         }
 
+        [Theory]
+        [InlineData("2-3:1")]
+        [InlineData("2-3:1:1")]
+        public void OffsetRange_ResolvesWithinRange(string value)
+        {
+            var spec = TlsRecordSplitSpec.Parse(value)!;
+
+            for (int i = 0; i < 100; i++)
+            {
+                var segments = spec.BuildSplitRecordSegments(MakeRecord(), null, null)!;
+
+                Assert.NotNull(segments);
+                Assert.InRange(segments[0].Length - 5, 2, 3);
+            }
+        }
+
+        [Fact]
+        public void SkipRange_ResolvesRandomStepWithinRange()
+        {
+            var spec = TlsRecordSplitSpec.Parse("2:*:2-3")!;
+
+            var segments = spec.BuildSplitRecordSegments(MakeRecord(), null, null)!;
+
+            Assert.NotNull(segments);
+            Assert.True(segments.Count > 10);
+
+            // Every segment except the last must have a payload of 2 or 3 bytes.
+            foreach (var segment in segments.Take(segments.Count - 1))
+            {
+                int length = (segment[3] << 8) | segment[4];
+                Assert.InRange(length, 2, 3);
+            }
+
+            // The last segment contains the remaining payload.
+            Assert.InRange(
+                (segments[^1][3] << 8) | segments[^1][4],
+                1, 3);
+
+            Assert.Equal(
+                MakeRecord()[5..],
+                ParseRecords(segments.SelectMany(s => s).ToArray())
+                    .SelectMany(p => p).ToArray());
+        }
+
+        [Fact]
+        public void OffsetAndSkipRanges_WorkTogether()
+        {
+            var spec = TlsRecordSplitSpec.Parse("2-3:*:2-3")!;
+
+            var segments = spec.BuildSplitRecordSegments(MakeRecord(), null, null)!;
+
+            Assert.NotNull(segments);
+
+            int firstLength = (segments[0][3] << 8) | segments[0][4];
+            Assert.InRange(firstLength, 2, 3);
+
+            foreach (var segment in segments.Skip(1).Take(segments.Count - 2))
+            {
+                int length = (segment[3] << 8) | segment[4];
+                Assert.InRange(length, 2, 3);
+            }
+
+            Assert.Equal(
+                MakeRecord()[5..],
+                ParseRecords(segments.SelectMany(s => s).ToArray())
+                    .SelectMany(p => p).ToArray());
+        }
+
+        [Fact]
+        public void UnlimitedRepeats_StopAtPayloadEnd()
+        {
+            var spec = TlsRecordSplitSpec.Parse("2:*:3")!;
+
+            var segments = spec.BuildSplitRecordSegments(MakeRecord(), null, null)!;
+
+            Assert.NotNull(segments);
+            Assert.Equal(34, segments.Count);
+
+            Assert.Equal(
+                MakeRecord()[5..],
+                ParseRecords(segments.SelectMany(s => s).ToArray())
+                    .SelectMany(p => p).ToArray());
+        }
+
+        [Fact]
+        public void UnlimitedRepeats_WithLargeSkip_DoNotOverflow()
+        {
+            var spec = TlsRecordSplitSpec.Parse("2:*:2147483647")!;
+
+            var segments = spec.BuildSplitRecordSegments(MakeRecord(), null, null)!;
+
+            Assert.NotNull(segments);
+            Assert.Equal(2, segments.Count);
+            Assert.Equal(2, (segments[0][3] << 8) | segments[0][4]);
+
+            Assert.Equal(
+                MakeRecord()[5..],
+                ParseRecords(segments.SelectMany(s => s).ToArray())
+                    .SelectMany(p => p).ToArray());
+        }
+
+        [Theory]
+        [InlineData("2-1:10:3")]
+        [InlineData("2:10:3-1")]
+        [InlineData("2-3:10:0-2")]
+        [InlineData("2-:10:3")]
+        [InlineData("2-3-4:10:3")]
+        [InlineData("2:abc:3")]
+        [InlineData("2:10:abc")]
+        public void Parse_InvalidRanges_Throws(string value)
+        {
+            Assert.ThrowsAny<Exception>(() => TlsRecordSplitSpec.Parse(value));
+        }
+
         // ---------- TlsRecordSplitStream ----------
 
         [Fact]
