@@ -40,6 +40,7 @@
     <Authors>Vitaly Yakovlev (optinosft)</Authors>
     <Copyright>Vitaly Yakovlev, vitaly@optinosft.net</Copyright>
     <Description>Proxy mapping service: routes traffic through external proxy servers or bypasses them, with optional SSL decryption, per-port and per-host SSL/TLS options overrides, browser-like TLS fingerprints (Chrome/Firefox), response caching, HTTP/1.1 pipelining, HTTP/2 and WebSocket support, host blocking rules and a web dashboard.</Description>
+	<CompressionEnabled>false</CompressionEnabled>
   </PropertyGroup>
 
   <PropertyGroup Condition=" '$(RunConfiguration)' == 'http' " />
