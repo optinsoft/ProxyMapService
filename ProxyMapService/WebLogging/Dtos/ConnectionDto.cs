@@ -6,6 +6,7 @@ namespace ProxyMapService.WebLogging.Dtos
         public DateTime Timestamp { get; set; } = DateTime.UtcNow;
         public bool Ended { get; set; }
         public bool Rejected { get; set; }
+        public bool Failed { get; set; }
         public string? Inbound { get; set; }
         public string? Mode { get; set; }
         public string? Route { get; set; }

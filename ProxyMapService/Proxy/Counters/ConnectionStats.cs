@@ -25,6 +25,9 @@ namespace ProxyMapService.Proxy.Counters
         /// <summary>True once a ConnectionStarted notification has been emitted for this connection.</summary>
         public bool StartedEmitted { get; set; }
 
+        /// <summary>True when the outgoing connection failed to establish (DNS, unreachable host, etc.).</summary>
+        public bool ConnectionFailed { get; set; }
+
         public void AddIncomingSent(int bytes)
         {
             lock (_lock)

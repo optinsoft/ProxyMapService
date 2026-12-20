@@ -6,6 +6,8 @@ namespace ProxyMapService.WebLogging
     {
         void OnSessionStarted(object? sender, EventArgs e);
         void OnSessionEnded(object? sender, EventArgs e);
+        void OnProxyFailed(object? sender, EventArgs e);
+        void OnBypassFailed(object? sender, EventArgs e);
         void OnIncomingSent(object? sender, BytesSentEventArgs e);
         void OnIncomingReceived(object? sender, BytesReadEventArgs e);
         void OnOutgoingSent(object? sender, BytesSentEventArgs e);

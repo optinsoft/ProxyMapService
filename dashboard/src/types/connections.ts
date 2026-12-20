@@ -3,6 +3,7 @@ export interface ConnectionEntry {
   timestamp: string;
   ended: boolean;
   rejected: boolean;
+  failed: boolean;
   inbound: string | null;
   mode: string | null;
   route: string | null;

@@ -60,6 +60,24 @@ namespace ProxyMapService.WebLogging
             }
         }
 
+        void IConnectionMonitor.OnProxyFailed(object? sender, EventArgs e)
+        {
+            if (sender is not SessionContext context) return;
+            if (context.ConnectionStats != null)
+            {
+                context.ConnectionStats.ConnectionFailed = true;
+            }
+        }
+
+        void IConnectionMonitor.OnBypassFailed(object? sender, EventArgs e)
+        {
+            if (sender is not SessionContext context) return;
+            if (context.ConnectionStats != null)
+            {
+                context.ConnectionStats.ConnectionFailed = true;
+            }
+        }
+
         void IConnectionMonitor.OnIncomingSent(object? sender, BytesSentEventArgs e)
         {
             if (sender is not SessionContext context) return;
@@ -176,6 +194,7 @@ namespace ProxyMapService.WebLogging
                 Timestamp = context.StartedAt,
                 Ended = ended,
                 Rejected = context.HostAction?.ActionValue == SessionActionEnum.Deny,
+                Failed = stats?.ConnectionFailed ?? false,
                 Inbound = context.Inbound,
                 Mode = context.Mode,
                 Route = context.Route,

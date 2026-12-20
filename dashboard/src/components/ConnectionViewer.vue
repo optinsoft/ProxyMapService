@@ -26,18 +26,20 @@ const getConnectionProto = (conn: ConnectionEntry, key: 'clientProto' | 'targetP
 
 const getRowClass = (conn: ConnectionEntry): string => {
   if (!conn.ended) return 'conn-active-row'
-  if (conn.rejected) return 'conn-rejected-row'
+  if (conn.rejected || conn.failed) return 'conn-rejected-row'
   return ''
 }
 
 const getStatusLabel = (conn: ConnectionEntry): string => {
   if (!conn.ended) return 'Connected'
-  return conn.rejected ? 'Rejected' : 'Closed'
+  if (conn.rejected) return 'Rejected'
+  if (conn.failed) return 'Failed'
+  return 'Closed'
 }
 
 const getStatusClass = (conn: ConnectionEntry): string => {
   if (!conn.ended) return 'conn-status-connected'
-  return conn.rejected ? 'conn-status-rejected' : 'conn-status-closed'
+  return conn.rejected || conn.failed ? 'conn-status-rejected' : 'conn-status-closed'
 }
 
 const selectRow = (id: number) => {
