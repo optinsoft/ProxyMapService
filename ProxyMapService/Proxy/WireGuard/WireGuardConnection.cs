@@ -44,10 +44,16 @@ namespace ProxyMapService.Proxy.WireGuard
             _context ??= await _tunnelManager.GetContextAsync(_tunnelName, ct);
             var dnsCfg = _context.EffectiveDnsConfig;
 
+            // The WireGuard network stack builds IPv4 packets only (ConnectTcpAsync rejects
+            // anything else), so requesting AAAA records here is pointless and harmful:
+            // with IncludeIpv6 enabled the resolver would return an IPv6 address whenever
+            // the host has AAAA records and all its IPv4 addresses are temporarily marked
+            // as failed (or the response contained no A records), and the connection would
+            // die with "Only IPv4 destinations are supported inside the WireGuard tunnel".
             _lastDnsEntry = await _dnsResolver.ResolveAsync(
                 hostname,
                 _context.DnsProvider,
-                dnsCfg.IncludeIpv6,
+                includeIpv6: false,
                 dnsCfg.Ipv4First,
                 dnsCfg.MinCacheTtlSeconds,
                 dnsCfg.MaxCacheTtlSeconds,
