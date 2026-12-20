@@ -13,7 +13,7 @@ namespace ProxyMapService.Proxy.DnsResolver
 
         private readonly IpState[] _items;
         private int _roundRobinIndex = -1;
-        public DateTime ExpiresAt { get; }
+        public DateTime ExpiresAt { get; private set; }
 
         public TimeSpan DefaultPenalty { get; set; } = TimeSpan.FromSeconds(60);
 
@@ -21,6 +21,18 @@ namespace ProxyMapService.Proxy.DnsResolver
         {
             _items = addresses.Select(ip => new IpState { Address = ip }).ToArray();
             ExpiresAt = expiresAt;
+        }
+
+        /// <summary>
+        /// Extends the cache entry lifetime (used to serve a stale entry while
+        /// the DNS lookup keeps failing — stale-if-error).
+        /// </summary>
+        public void Extend(DateTime utcExpiresAt)
+        {
+            if (utcExpiresAt > ExpiresAt)
+            {
+                ExpiresAt = utcExpiresAt;
+            }
         }
 
         /// <summary>
