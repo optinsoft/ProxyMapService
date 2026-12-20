@@ -29,9 +29,9 @@ namespace ProxyMapService.Proxy.Counters
         void OnAuthenticationInvalid(SessionContext context);
         void OnHttpRejected(SessionContext context);
         void OnProxyConnected(SessionContext context);
-        void OnProxyFailed(SessionContext context);
+        void OnProxyFailed(SessionContext context, string? reason = null);
         void OnBypassConnected(SessionContext context);
-        void OnBypassFailed(SessionContext context);
+        void OnBypassFailed(SessionContext context, string? reason = null);
         void OnHeaderFailed(SessionContext context);
         void OnNoHost(SessionContext context);
         void OnHostRejected(SessionContext context);

@@ -133,6 +133,10 @@ namespace ProxyMapService.Services
             {
                 _proxyCounters.SessionsCounter.SessionStartedHandler += connectionMonitor.OnSessionStarted;
                 _proxyCounters.SessionsCounter.SessionEndedHandler += connectionMonitor.OnSessionEnded;
+                _proxyCounters.SessionsCounter.ProxyConnectedHandler += connectionMonitor.OnProxyConnected;
+                _proxyCounters.SessionsCounter.BypassConnectedHandler += connectionMonitor.OnBypassConnected;
+                _proxyCounters.SessionsCounter.NoHostHander += connectionMonitor.OnNoHost;
+                _proxyCounters.SessionsCounter.HostRejectedHandler += connectionMonitor.OnHostRejected;
                 _proxyCounters.SessionsCounter.ProxyFailedHandler += connectionMonitor.OnProxyFailed;
                 _proxyCounters.SessionsCounter.BypassFailedHandler += connectionMonitor.OnBypassFailed;
                 _proxyCounters.IncomingReadCounter.BytesReadHandler += connectionMonitor.OnIncomingReceived;

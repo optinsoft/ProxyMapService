@@ -40,12 +40,10 @@ namespace ProxyMapService.WebLogging
         {
             if (sender is not SessionContext context) return;
 
+            // The row is emitted later, when the route becomes known
+            // (host action resolved / connect succeeded or failed),
+            // so that the first notification carries Inbound, Route and Target Host.
             _connections.TryAdd(context.ConnectionId, context);
-
-            if (_loggingSwitch.IsConnectionCapture)
-            {
-                EmitStarted(context);
-            }
         }
 
         void IConnectionMonitor.OnSessionEnded(object? sender, EventArgs e)
@@ -56,26 +54,45 @@ namespace ProxyMapService.WebLogging
 
             if (_loggingSwitch.IsConnectionCapture)
             {
+                RegisterAndEmitStarted(context);
                 EmitEnded(context);
             }
+        }
+
+        void IConnectionMonitor.OnProxyConnected(object? sender, EventArgs e)
+        {
+            if (sender is not SessionContext context) return;
+            if (_loggingSwitch.IsConnectionCapture) RegisterAndEmitStarted(context);
+        }
+
+        void IConnectionMonitor.OnBypassConnected(object? sender, EventArgs e)
+        {
+            if (sender is not SessionContext context) return;
+            if (_loggingSwitch.IsConnectionCapture) RegisterAndEmitStarted(context);
+        }
+
+        void IConnectionMonitor.OnNoHost(object? sender, EventArgs e)
+        {
+            if (sender is not SessionContext context) return;
+            if (_loggingSwitch.IsConnectionCapture) RegisterAndEmitStarted(context);
+        }
+
+        void IConnectionMonitor.OnHostRejected(object? sender, EventArgs e)
+        {
+            if (sender is not SessionContext context) return;
+            if (_loggingSwitch.IsConnectionCapture) RegisterAndEmitStarted(context);
         }
 
         void IConnectionMonitor.OnProxyFailed(object? sender, EventArgs e)
         {
             if (sender is not SessionContext context) return;
-            if (context.ConnectionStats != null)
-            {
-                context.ConnectionStats.ConnectionFailed = true;
-            }
+            if (_loggingSwitch.IsConnectionCapture) RegisterAndEmitStarted(context);
         }
 
         void IConnectionMonitor.OnBypassFailed(object? sender, EventArgs e)
         {
             if (sender is not SessionContext context) return;
-            if (context.ConnectionStats != null)
-            {
-                context.ConnectionStats.ConnectionFailed = true;
-            }
+            if (_loggingSwitch.IsConnectionCapture) RegisterAndEmitStarted(context);
         }
 
         void IConnectionMonitor.OnIncomingSent(object? sender, BytesSentEventArgs e)
@@ -121,11 +138,9 @@ namespace ProxyMapService.WebLogging
             var stats = context.ConnectionStats;
             if (stats == null) return;
 
-            // A connection started while capture was paused: emit its "started" entry now.
-            if (!stats.StartedEmitted)
-            {
-                EmitStarted(context);
-            }
+            // Updates are only meaningful once the connection row exists;
+            // the row is emitted when the route becomes known.
+            if (!stats.StartedEmitted) return;
 
             if (!stats.TryMarkSent(DateTime.UtcNow, _updateInterval)) return;
 
@@ -144,17 +159,12 @@ namespace ProxyMapService.WebLogging
                 {
                     var context = pair.Value;
                     var stats = context.ConnectionStats;
-                    if (stats == null) continue;
+                    if (stats == null || !stats.StartedEmitted) continue;
 
                     // Flush connections whose traffic stopped after a throttled update:
                     // without this the last changes would stay invisible until new traffic
                     // arrives or the connection ends.
                     if (!stats.TryMarkSent(now, _updateInterval)) continue;
-
-                    if (!stats.StartedEmitted)
-                    {
-                        EmitStarted(context);
-                    }
 
                     _websocketLogService.QueueMessage(new ConnectionUpdateEntry(BuildDto(context, ended: false)));
                 }
@@ -165,10 +175,11 @@ namespace ProxyMapService.WebLogging
             }
         }
 
-        private void EmitStarted(SessionContext context)
+        private void RegisterAndEmitStarted(SessionContext context)
         {
             var stats = context.ConnectionStats;
             if (stats == null) return;
+            if (stats.StartedEmitted) return;
             stats.StartedEmitted = true;
             _websocketLogService.QueueMessage(new ConnectionStartedEntry(BuildDto(context, ended: false)));
         }
@@ -195,6 +206,7 @@ namespace ProxyMapService.WebLogging
                 Ended = ended,
                 Rejected = context.HostAction?.ActionValue == SessionActionEnum.Deny,
                 Failed = stats?.ConnectionFailed ?? false,
+                FailReason = stats?.FailReason,
                 Inbound = context.Inbound,
                 Mode = context.Mode,
                 Route = context.Route,

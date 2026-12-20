@@ -123,8 +123,9 @@ namespace ProxyMapService.Proxy.Counters
             ProxyConnectedHandler?.Invoke(context, EventArgs.Empty);
         }
 
-        public void OnProxyFailed(SessionContext context)
+        public void OnProxyFailed(SessionContext context, string? reason = null)
         {
+            context.ConnectionStats?.SetConnectionFailed(reason);
             lock (_lock)
             {
                 ProxyFailed += 1;
@@ -141,8 +142,9 @@ namespace ProxyMapService.Proxy.Counters
             BypassConnectedHandler?.Invoke(context, EventArgs.Empty);
         }
 
-        public void OnBypassFailed(SessionContext context)
+        public void OnBypassFailed(SessionContext context, string? reason = null)
         {
+            context.ConnectionStats?.SetConnectionFailed(reason);
             lock (_lock)
             {
                 BypassFailed += 1;

@@ -4,6 +4,7 @@ export interface ConnectionEntry {
   ended: boolean;
   rejected: boolean;
   failed: boolean;
+  failReason: string | null;
   inbound: string | null;
   mode: string | null;
   route: string | null;

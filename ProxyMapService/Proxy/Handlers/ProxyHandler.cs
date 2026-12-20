@@ -24,6 +24,7 @@ namespace ProxyMapService.Proxy.Handlers
             catch (NoProxyServerException)
             {
                 context.Logger.LogNoProxyServer();
+                context.ConnectionStats?.SetConnectionFailed("No proxy server configured");
                 await (context switch
                 {
                     { Http: not null } => HttpProto.HttpReplyBadGateway(context, context.Http),
@@ -35,6 +36,7 @@ namespace ProxyMapService.Proxy.Handlers
             }
 
             bool connected = false;
+            string? failReason = null;
 
             try
             {
@@ -47,6 +49,7 @@ namespace ProxyMapService.Proxy.Handlers
                     context.Ct);
                 if (context.RoutingLoopDetector.IsSelfTargeting(context.OutgoingEndPoint.Address, context.OutgoingEndPoint.Port))
                 {
+                    failReason = "Routing loop prevented";
                     context.Logger.LogRoutingLoopPrevented(context.OutgoingEndPoint);
                 }
                 else
@@ -57,6 +60,7 @@ namespace ProxyMapService.Proxy.Handlers
             }
             catch (Exception ex)
             {
+                failReason = ex.Message;
                 if (context.OutgoingEndPoint == null)
                 {
                     context.Logger.LogHostError(ex.Message, context.Host.Hostname);
@@ -69,7 +73,7 @@ namespace ProxyMapService.Proxy.Handlers
 
             if (!connected) 
             {
-                context.ProxyCounters.SessionsCounter?.OnProxyFailed(context);
+                context.ProxyCounters.SessionsCounter?.OnProxyFailed(context, failReason);
                 await (context switch
                 {
                     { Http: not null } => HttpProto.HttpReplyBadGateway(context, context.Http),

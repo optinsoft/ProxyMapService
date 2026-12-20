@@ -311,6 +311,7 @@ const filteredConnections = computed<ConnectionEntry[]>(() => {
           <div class="info-block">
             <p><strong>Time:</strong> <span class="mono">{{ new Date(selectedConnection.timestamp).toLocaleTimeString() }}</span></p>
             <p><strong>Status:</strong> <span :class="['conn-status', getStatusClass(selectedConnection)]">{{ getStatusLabel(selectedConnection) }}</span></p>
+            <p v-if="selectedConnection.failed && selectedConnection.failReason"><strong>Fail Reason:</strong> <span class="mono">{{ selectedConnection.failReason }}</span></p>
             <p><strong>Inbound:</strong> <span class="mono">{{ selectedConnection.inbound || '-' }}</span></p>
             <p><strong>Mode:</strong> <span class="mono">{{ selectedConnection.mode || '-' }}</span></p>
             <p><strong>Route:</strong> <span class="mono">{{ selectedConnection.route || '-' }}</span></p>

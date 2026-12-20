@@ -29,7 +29,7 @@ namespace ProxyMapService.Proxy.Handlers
             catch (SocketException ex)
             {
                 context.Logger.LogHostError(ex.Message, context.Host.Hostname);
-                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context);
+                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context, ex.Message);
                 switch (ex.SocketErrorCode)
                 {
                     case SocketError.TimedOut:
@@ -45,7 +45,7 @@ namespace ProxyMapService.Proxy.Handlers
             catch (Exception ex)
             {
                 context.Logger.LogHostError(ex.Message, context.Host.Hostname);
-                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context);
+                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context, ex.Message);
                 await HttpProto.HttpReplyBadGateway(context, context.Http);
                 return HandleStep.Terminate;
             }
@@ -53,7 +53,7 @@ namespace ProxyMapService.Proxy.Handlers
             if (context.RoutingLoopDetector.IsSelfTargeting(context.OutgoingEndPoint.Address, context.OutgoingEndPoint.Port))
             {
                 context.Logger.LogRoutingLoopPrevented(context.OutgoingEndPoint);
-                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context);
+                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context, "Routing loop prevented");
                 await HttpProto.HttpReplyBadGateway(context, context.Http);
                 return HandleStep.Terminate;
             }
@@ -64,7 +64,7 @@ namespace ProxyMapService.Proxy.Handlers
             }
             catch (SocketException ex)
             {
-                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context);
+                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context, ex.Message);
 				context.Logger.LogBypassConnectionFailed(ex.Message, context.OutgoingEndPoint, context.Host);
                 switch (ex.SocketErrorCode)
                 {
@@ -80,7 +80,7 @@ namespace ProxyMapService.Proxy.Handlers
             }
             catch (Exception ex)
             {
-                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context);
+                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context, ex.Message);
                 context.Logger.LogBypassConnectionFailed(ex.Message, context.OutgoingEndPoint, context.Host);
                 await HttpProto.HttpReplyBadGateway(context, context.Http);
                 return HandleStep.Terminate;

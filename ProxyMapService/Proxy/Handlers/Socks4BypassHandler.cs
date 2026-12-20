@@ -26,7 +26,7 @@ namespace ProxyMapService.Proxy.Handlers
             catch (Exception ex)
             {
                 context.Logger.LogHostError(ex.Message, context.Host.Hostname);
-                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context);
+                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context, ex.Message);
                 await Socks4Proto.Socks4ReplyCommand(context, Socks4Command.RequestRejectedOrFailed);
                 return HandleStep.Terminate;
             }
@@ -34,7 +34,7 @@ namespace ProxyMapService.Proxy.Handlers
             if (context.RoutingLoopDetector.IsSelfTargeting(context.OutgoingEndPoint.Address, context.OutgoingEndPoint.Port))
             {
                 context.Logger.LogRoutingLoopPrevented(context.OutgoingEndPoint);
-                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context);
+                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context, "Routing loop prevented");
                 await Socks4Proto.Socks4ReplyCommand(context, Socks4Command.RequestRejectedOrFailed);
                 return HandleStep.Terminate;
             }
@@ -45,7 +45,7 @@ namespace ProxyMapService.Proxy.Handlers
             }
             catch (Exception ex)
             {
-                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context);
+                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context, ex.Message);
                 context.Logger.LogBypassConnectionFailed(ex.Message, context.OutgoingEndPoint, context.Host);
                 await Socks4Proto.Socks4ReplyCommand(context, Socks4Command.RequestRejectedOrFailed);
                 return HandleStep.Terminate;

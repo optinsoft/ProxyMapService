@@ -27,7 +27,7 @@ namespace ProxyMapService.Proxy.Handlers
             catch (Exception ex)
             {
                 context.Logger.LogHostError(ex.Message, context.Host.Hostname);
-                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context);
+                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context, ex.Message);
                 await Socks5Proto.Socks5ReplyStatus(context, Socks5Status.GeneralFailure);
                 return HandleStep.Terminate;
             }
@@ -35,7 +35,7 @@ namespace ProxyMapService.Proxy.Handlers
             if (context.RoutingLoopDetector.IsSelfTargeting(context.OutgoingEndPoint.Address, context.OutgoingEndPoint.Port))
             {
                 context.Logger.LogRoutingLoopPrevented(context.OutgoingEndPoint);
-                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context);
+                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context, "Routing loop prevented");
                 await Socks5Proto.Socks5ReplyStatus(context, Socks5Status.GeneralFailure);
                 return HandleStep.Terminate;
             }
@@ -46,7 +46,7 @@ namespace ProxyMapService.Proxy.Handlers
             }
             catch (SocketException ex)
             {
-                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context);
+                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context, ex.Message);
                 Socks5Status status = ex.SocketErrorCode switch
                 {
                     SocketError.ConnectionRefused => Socks5Status.ConnectionRefused,
@@ -65,7 +65,7 @@ namespace ProxyMapService.Proxy.Handlers
             }
             catch (Exception ex)
             {
-                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context);
+                context.ProxyCounters.SessionsCounter?.OnBypassFailed(context, ex.Message);
                 context.Logger.LogBypassConnectionFailed(ex.Message, context.OutgoingEndPoint, context.Host);
                 await Socks5Proto.Socks5ReplyStatus(context, Socks5Status.GeneralFailure);
                 return HandleStep.Terminate;

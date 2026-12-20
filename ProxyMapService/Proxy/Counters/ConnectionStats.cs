@@ -26,7 +26,16 @@ namespace ProxyMapService.Proxy.Counters
         public bool StartedEmitted { get; set; }
 
         /// <summary>True when the outgoing connection failed to establish (DNS, unreachable host, etc.).</summary>
-        public bool ConnectionFailed { get; set; }
+        public bool ConnectionFailed { get; private set; }
+
+        /// <summary>Reason of the outgoing connection failure, when known.</summary>
+        public string? FailReason { get; private set; }
+
+        public void SetConnectionFailed(string? reason)
+        {
+            ConnectionFailed = true;
+            FailReason ??= reason;
+        }
 
         public void AddIncomingSent(int bytes)
         {
