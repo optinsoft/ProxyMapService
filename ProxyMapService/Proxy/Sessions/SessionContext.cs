@@ -108,6 +108,12 @@ namespace ProxyMapService.Proxy.Sessions
         /// </summary>
         public string? LastRequestUserAgent { get; set; }
         public ProxyCounters ProxyCounters { get; private set; }
+        /// <summary>Unique connection id, assigned by SessionsCounter.OnSessionStarted.</summary>
+        public long ConnectionId { get; internal set; }
+        /// <summary>UtcNow of the session start, assigned by SessionsCounter.OnSessionStarted.</summary>
+        public DateTime StartedAt { get; internal set; }
+        /// <summary>Per-connection byte counters; assigned by SessionsCounter.OnSessionStarted.</summary>
+        public ConnectionStats? ConnectionStats { get; internal set; }
         public ILogger Logger { get; private set; }
         public CancellationToken Ct { get; private set; }
         public CancellationToken TunnelCt { get; set; }

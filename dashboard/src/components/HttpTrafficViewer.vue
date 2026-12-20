@@ -3,6 +3,7 @@ import { ref, computed, reactive, watch } from 'vue'
 import type { HttpRequestEntry, HttpResponseEntry, HttpBodyEntry, MergedTrafficEntry, HttpCompletionEntry } from '../types/http'
 import HttpBodyViewer from './HttpBodyViewer.vue'
 import { type ColumnKey, type ColumnFilters, allColumns } from '../types/column'
+import { formatBytes, formatDuration } from '../utils/format'
 
 const props = defineProps<{
   requests: HttpRequestEntry[],
@@ -143,45 +144,6 @@ const startResize = (e: MouseEvent) => {
 
   window.addEventListener('mousemove', onMove)
   window.addEventListener('mouseup', onUp)
-}
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) {
-    return '0 B'
-  }
-
-  const labels = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
-  const i = Math.floor(Math.log(bytes) / Math.log(1024))
-
-  if (i >= labels.length) {
-    return `${(bytes / Math.pow(1024, labels.length - 1)).toFixed(2)} ${labels[labels.length - 1]}`
-  }
-
-  const value = bytes / Math.pow(1024, i)
-
-  let decimals = 0;
-  if (i === 1 || i === 2) {
-    decimals = 1;
-  } else if (i > 2) {
-    decimals = 2
-  }
-
-  const formattedValue = value.toFixed(decimals).replace(/\.0+$/, '')
-
-  return `${formattedValue} ${labels[i]}`
-}
-
-function formatDuration(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) {
-    return '0 ms'
-  }
-
-  const i = Math.floor(Math.log(ms) / Math.log(1000))
-  if ( i > 0) {
-    return `${(ms / 1000).toFixed(2)} s`
-  } 
-  
-  return `${ms} ms`
 }
 
 // We persist the *hidden* columns rather than the visible ones, so that columns

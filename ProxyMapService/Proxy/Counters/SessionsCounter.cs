@@ -6,6 +6,7 @@ namespace ProxyMapService.Proxy.Counters
 {
     public class SessionsCounter : ISessionsCounter
     {
+        private long _connectionIdCounter;
         private readonly object _lock = new();
         public int Count { get; private set; }
         public int AuthenticationNotRequired { get; private set; }
@@ -51,11 +52,21 @@ namespace ProxyMapService.Proxy.Counters
 
         public void OnSessionStarted(SessionContext context)
         {
+            // Connection identity and per-connection stats are assigned on session start;
+            // the connection monitor reads them from the session context without any lookup.
+            context.ConnectionId = Interlocked.Increment(ref _connectionIdCounter);
+            context.StartedAt = DateTime.UtcNow;
+            context.ConnectionStats = new ConnectionStats();
             lock (_lock)
             {
                 Count += 1;
             }
             SessionStartedHandler?.Invoke(context, EventArgs.Empty);
+        }
+
+        public void OnSessionEnded(SessionContext context)
+        {
+            SessionEndedHandler?.Invoke(context, EventArgs.Empty);
         }
 
         public void OnAuthenticationNotRequired(SessionContext context)
@@ -203,6 +214,7 @@ namespace ProxyMapService.Proxy.Counters
         }
 
         public event EventHandler? SessionStartedHandler;
+        public event EventHandler? SessionEndedHandler;
         public event EventHandler? AuthenticationNotRequiredHandler;
         public event EventHandler? AuthenticationRequiredHandler;
         public event EventHandler? AuthenticatedHandler;

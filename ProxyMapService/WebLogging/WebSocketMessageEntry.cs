@@ -48,6 +48,27 @@ namespace ProxyMapService.WebLogging
         int MaxEntries
     ) : WebSocketMessageEntry;
 
+    public record ConnectionStartedEntry(ConnectionDto Dto) : WebSocketMessageEntry;
+
+    public record ConnectionUpdateEntry(ConnectionDto Dto) : WebSocketMessageEntry;
+
+    public record ConnectionEndedEntry(ConnectionDto Dto) : WebSocketMessageEntry;
+
+    public record ConnectionStartedPayload(
+        ConnectionDto Entry,
+        int MaxEntries
+    ) : WebSocketMessageEntry;
+
+    public record ConnectionUpdatePayload(
+        ConnectionDto Entry,
+        int MaxEntries
+    ) : WebSocketMessageEntry;
+
+    public record ConnectionEndedPayload(
+        ConnectionDto Entry,
+        int MaxEntries
+    ) : WebSocketMessageEntry;
+
     public record StatsMessageEntry (
         string ServiceInfo,
         bool Started,
@@ -79,6 +100,7 @@ namespace ProxyMapService.WebLogging
         long CacheBytesSent,
         bool LogCapture,
         bool HttpCapture,
+        bool ConnectionCapture,
         IEnumerable<PortRange> ListenPorts
     ) : WebSocketMessageEntry;
 }

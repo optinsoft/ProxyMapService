@@ -13,16 +13,19 @@ namespace ProxyMapService.Services
         private readonly IHubContext<LogHub> _hubContext;
         private readonly IEventLoggingSwitch _eventLoggingSwitch;
         private readonly IHttpLoggingSwitch _httpLoggingSwitch;
+        private readonly IConnectionLoggingSwitch _connectionLoggingSwitch;
         private readonly string _serviceId = RandomStringGenerator.GenerateRandomString(6);
 
         public ProxyBackgroundService(IProxyService proxyService, ILogger<ProxyService> logger, IHubContext<LogHub> hubContext,
-            IEventLoggingSwitch eventLoggingSwitch, IHttpLoggingSwitch httpLoggingSwitch)
+            IEventLoggingSwitch eventLoggingSwitch, IHttpLoggingSwitch httpLoggingSwitch,
+            IConnectionLoggingSwitch connectionLoggingSwitch)
         {
             _proxyService = proxyService;
             _logger = logger;
             _hubContext = hubContext;
             _eventLoggingSwitch = eventLoggingSwitch;
             _httpLoggingSwitch = httpLoggingSwitch;
+            _connectionLoggingSwitch = connectionLoggingSwitch;
             _logger.LogInformation(
                 "[BackgroundService.{}] Service is created at {}.",
                 _serviceId,
@@ -85,6 +88,7 @@ namespace ProxyMapService.Services
                             CacheBytesSent: _proxyService.GetCacheBytesSent(),
                             LogCapture: _eventLoggingSwitch.IsEventCapture,
                             HttpCapture: _httpLoggingSwitch.IsHttpCapture,
+                            ConnectionCapture: _connectionLoggingSwitch.IsConnectionCapture,
                             ListenPorts: _proxyService.GetListenPorts()
                         );
 

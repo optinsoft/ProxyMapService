@@ -12,7 +12,8 @@ namespace ProxyMapService.Controllers
     [Route("[controller]")]
     [ApiController]
     public class ProxyStatsController(IProxyService service, 
-        IEventLoggingSwitch eventLoggingSwitch, IHttpLoggingSwitch httpLoggingSwitch) : ControllerBase
+        IEventLoggingSwitch eventLoggingSwitch, IHttpLoggingSwitch httpLoggingSwitch, 
+        IConnectionLoggingSwitch connectionLoggingSwitch) : ControllerBase
     {
         [HttpGet(Name = "getStats")]
         public ActionResult<StatsResponse> GetStats()
@@ -49,6 +50,7 @@ namespace ProxyMapService.Controllers
                 cacheBytesSent = service.GetCacheBytesSent(),
                 logCapture = eventLoggingSwitch.IsEventCapture,
                 httpCapture = httpLoggingSwitch.IsHttpCapture,
+                connectionCapture = connectionLoggingSwitch.IsConnectionCapture,
                 listenPorts = service.GetListenPorts(),
             });
         }

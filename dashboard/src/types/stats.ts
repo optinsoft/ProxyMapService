@@ -29,6 +29,7 @@ export interface ProxyStatsData {
   cacheBytesSent: number;
   logCapture: boolean;
   httpCapture: boolean;
+  connectionCapture: boolean;
   listenPorts: PortRange[];
 }
 

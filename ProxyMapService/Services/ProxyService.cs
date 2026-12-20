@@ -62,7 +62,7 @@ namespace ProxyMapService.Services
         }
 
         public ProxyService(IConfiguration configuration, ILogger<ProxyService> logger, ILoggerFactory loggerFactory, 
-            IHttpTrafficMonitor httpTrafficMonitor, IHttpLoggingSwitch loggingSwitch)
+            IHttpTrafficMonitor httpTrafficMonitor, IConnectionMonitor connectionMonitor, IHttpLoggingSwitch loggingSwitch)
         {
             _configuration = configuration;
             _logger = logger;
@@ -129,6 +129,15 @@ namespace ProxyMapService.Services
                 _proxyCounters.HttpResponseHeadersLogger.HttpHeadersHandler += _bytesLogger.LogHttpHeaders;
             }
             var monitoringOptions = _configuration.GetSection("WebSocketMonitoring")?.Get<WebSocketMonitoringOptions>();
+            if (monitoringOptions != null && monitoringOptions.ConnectionMonitor.Enabled)
+            {
+                _proxyCounters.SessionsCounter.SessionStartedHandler += connectionMonitor.OnSessionStarted;
+                _proxyCounters.SessionsCounter.SessionEndedHandler += connectionMonitor.OnSessionEnded;
+                _proxyCounters.IncomingReadCounter.BytesReadHandler += connectionMonitor.OnIncomingReceived;
+                _proxyCounters.IncomingSendCounter.BytesSentHandler += connectionMonitor.OnIncomingSent;
+                _proxyCounters.OutgoingReadCounter.BytesReadHandler += connectionMonitor.OnOutgoingReceived;
+                _proxyCounters.OutgoingSendCounter.BytesSentHandler += connectionMonitor.OnOutgoingSent;
+            }
             if (monitoringOptions != null && monitoringOptions.TrafficMonitor.Enabled)
             {
                 _proxyCounters.HttpRequestHeadersLogger ??= new HttpHeadersLogger(loggingSwitch);

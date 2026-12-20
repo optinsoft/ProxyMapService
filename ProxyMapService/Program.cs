@@ -78,23 +78,27 @@ var monitoringOptions = builder.Configuration
 var loggingSwitch = new LoggingSwitch
 {
     IsEventCapture = monitoringOptions?.EventLog?.Capture ?? false,
-    IsHttpCapture = monitoringOptions?.TrafficMonitor?.Capture ?? false
+    IsHttpCapture = monitoringOptions?.TrafficMonitor?.Capture ?? false,
+    IsConnectionCapture = monitoringOptions?.ConnectionMonitor?.Capture ?? false
 };
 
 builder.Services.AddSingleton(loggingSwitch);
 builder.Services.AddSingleton<IEventLoggingSwitch>(sp => sp.GetRequiredService<LoggingSwitch>());
 builder.Services.AddSingleton<IHttpLoggingSwitch>(sp => sp.GetRequiredService<LoggingSwitch>());
+builder.Services.AddSingleton<IConnectionLoggingSwitch>(sp => sp.GetRequiredService<LoggingSwitch>());
 
 builder.Services.AddSingleton<WebSocketLogBackgroundService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WebSocketLogBackgroundService>());
 
 builder.Services.AddSingleton<IHttpTrafficMonitor, HttpTrafficMonitor>();
+builder.Services.AddSingleton<IConnectionMonitor, ConnectionMonitor>();
 
 builder.Services.AddSingleton<IProxyService, ProxyService>();
 builder.Services.AddHostedService<ProxyBackgroundService>();
 
 builder.Services.AddSingleton<ILogStorage, MemoryLogStorage>();
 builder.Services.AddSingleton<IHttpTrafficStorage, MemoryTrafficStorage>();
+builder.Services.AddSingleton<IConnectionStorage, MemoryConnectionStorage>();
 
 builder.Services.AddCors(options =>
 {

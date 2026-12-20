@@ -5,12 +5,14 @@ import LoginForm from './components/LoginForm.vue'
 import ProxyStats from './components/ProxyStats.vue'
 import LogViewer from './components/LogViewer.vue'
 import HttpTrafficViewer from './components/HttpTrafficViewer.vue'
+import ConnectionViewer from './components/ConnectionViewer.vue'
 import { isTokenExpired, getTokenExpiration } from './utils/jwt'
 import type { LogEntry, EventLogPayload } from './types/log'
 import type { 
   HttpRequestEntry, HttpResponseEntry, HttpCompletionEntry, HttpBodyEntry, 
   HttpRequestPayload, HttpResponsePayload, HttpCompletionPayload, HttpBodyPayload,
   HttpHistoryDto } from './types/http'
+import type { ConnectionEntry, ConnectionPayload, ConnectionHistoryDto } from './types/connections'
 import type { ProxyStatsData } from './types/stats'
 import { type ColumnKey, type ColumnFilters, allColumns } from './types/column'
 
@@ -22,6 +24,10 @@ const responses = ref<HttpResponseEntry[]>([])
 const completions = ref<HttpCompletionEntry[]>([])
 const requestBodies = ref<HttpBodyEntry[]>([])
 const responseBodies = ref<HttpBodyEntry[]>([])
+const connections = ref<ConnectionEntry[]>([])
+// Non-reactive lookup for fast connection updates by id.
+const connectionsIndex = new Map<number, ConnectionEntry>()
+const selectedConnectionId = ref<number | null>(null)
 const isConnected = ref<boolean>(false)
 const isInitializing = ref(true) 
 const loginErrorMessage = ref<string>('')
@@ -30,12 +36,13 @@ const currentToken = ref<string>('')
 const currentRefreshToken = ref<string>('')
 let expiryCheckTimer: ReturnType<typeof setInterval> | null = null
 
-const activeTab = ref<'stats' | 'logs' | 'network'>('stats')
+const activeTab = ref<'stats' | 'logs' | 'connections' | 'network'>('stats')
 
 let connection: signalR.HubConnection | null = null
 
 const isLogCapturing = computed(() => stats.value?.logCapture ?? false)
 const isHttpCapturing = computed(() => stats.value?.httpCapture ?? false)
+const isConnectionCapturing = computed(() => stats.value?.connectionCapture ?? false)
 
 const fetchLogHistory = async () => {
   try {
@@ -113,6 +120,53 @@ const fetchResponseBody = async (id: string): Promise<HttpBodyEntry> => {
   }
   
   return await response.json();    
+}
+
+const fetchConnectionHistory = async () => {
+  try {
+    const baseUrl = import.meta.env.VITE_API_BASE_URL || '/ProxyMapService';
+    const response = await fetch(`${baseUrl}/Connections/recent`, {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${currentToken.value}`
+      }
+    });
+
+    if (!response.ok) {
+      throw new Error(`Failed to fetch connection history. Error: ${response.status}`);
+    }
+
+    const history: ConnectionHistoryDto = await response.json();
+    for (const item of history.entries) {
+      applyConnectionEntry(item.entry)
+    }
+  } catch (err) {
+    console.error('Error loading connection history:', err);
+  }
+}
+
+const applyConnectionEntry = (entry: ConnectionEntry): void => {
+  let row = connectionsIndex.get(entry.id)
+  if (!row) {
+    row = { ...entry }
+    connectionsIndex.set(entry.id, row)
+    connections.value.push(row)
+  } else {
+    // An update must never resurrect a closed connection.
+    if (row.ended && !entry.ended) {
+      entry = { ...entry, ended: true, durationMs: entry.durationMs ?? row.durationMs }
+    }
+    Object.assign(row, entry)
+  }
+}
+
+const trimConnections = (maxEntries: number): void => {
+  while (connections.value.length > maxEntries) {
+    const removed = connections.value.shift()
+    if (removed) {
+      connectionsIndex.delete(removed.id)
+    }
+  }
 }
 
 const fetchStats = async () => {
@@ -197,6 +251,32 @@ const handleToggleHttpCapture = async () => {
   }
 }
 
+const handleToggleConnectionCapture = async () => {
+  if (!stats.value) return
+
+  const targetState = !stats.value.connectionCapture
+  stats.value.connectionCapture = targetState
+
+  try {
+    const baseUrl = import.meta.env.VITE_API_BASE_URL || '/ProxyMapService'
+    const response = await fetch(`${baseUrl}/Connections/toggle`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${currentToken.value}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ capture: targetState })
+    })
+
+    if (!response.ok) {
+      throw new Error(`Server error: ${response.status}`)
+    }
+  } catch (err) {
+    stats.value.connectionCapture = !targetState
+    console.error('Failed to toggle connection capture on server:', err)
+  }
+}
+
 const startSignalR = () => {
   if (connection) {
     connection.stop()
@@ -251,9 +331,24 @@ const startSignalR = () => {
 
   connection.on('HttpResponseBody', (payload: HttpBodyPayload) => {
     responseBodies.value.push(payload.entry)
-    while (payload.maxEntries && requestBodies.value.length > payload.maxEntries) {
+    while (payload.maxEntries && responseBodies.value.length > payload.maxEntries) {
       responseBodies.value.shift()
     }
+  })
+
+  connection.on('ConnectionStarted', (payload: ConnectionPayload) => {
+    applyConnectionEntry(payload.entry)
+    trimConnections(payload.maxEntries)
+  })
+
+  connection.on('ConnectionUpdate', (payload: ConnectionPayload) => {
+    applyConnectionEntry(payload.entry)
+    trimConnections(payload.maxEntries)
+  })
+
+  connection.on('ConnectionEnded', (payload: ConnectionPayload) => {
+    applyConnectionEntry(payload.entry)
+    trimConnections(payload.maxEntries)
   })
 
   connection.on('Stats', (data: ProxyStatsData) => {
@@ -265,6 +360,7 @@ const startSignalR = () => {
     Promise.all([
       fetchLogHistory(),
       fetchTrafficHistory(),
+      fetchConnectionHistory(),
       fetchStats(),
     ])
       .then(() => {
@@ -278,6 +374,7 @@ const startSignalR = () => {
   Promise.all([
     fetchLogHistory(),
     fetchTrafficHistory(),
+    fetchConnectionHistory(),
     fetchStats(),
   ])
     .then(() => {
@@ -411,6 +508,34 @@ const clearLogs = (): void => {
   });
 }
 
+const clearConnectionsData = () => {
+  const baseUrl = import.meta.env.VITE_API_BASE_URL || '/ProxyMapService';
+
+  fetch(`${baseUrl}/Connections/clear`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${currentToken.value}` 
+    }
+  })
+  .then(response => {
+    if (!response.ok) {
+      throw new Error('Failed to clear connection history on server');
+    }
+    return response.json()
+  })
+  .then((data: { success: boolean; message: string }) => {
+    if (data.success) {
+      connections.value = []
+      connectionsIndex.clear()
+      console.log(data.message)
+    }
+  })
+  .catch(err => {
+    console.error('Error clearing connection history:', err);
+  });
+}
+
 const clearNetworkData = () => {
   const baseUrl = import.meta.env.VITE_API_BASE_URL || '/ProxyMapService';
 
@@ -521,6 +646,12 @@ const columnFilters = reactive<ColumnFilters>(
           📄 Event Log
         </button>  
         <button 
+          :class="['tab-btn', { active: activeTab === 'connections' }]" 
+          @click="activeTab = 'connections'"
+        >
+          🔗 Connections
+        </button>  
+        <button 
           :class="['tab-btn', { active: activeTab === 'network' }]" 
           @click="activeTab = 'network'"
         >
@@ -542,6 +673,15 @@ const columnFilters = reactive<ColumnFilters>(
           @clear-logs="clearLogs"
           @toggle-capture="handleToggleLogCapture" 
         />
+        <ConnectionViewer 
+          v-show="activeTab === 'connections'" 
+          v-model:selected-id="selectedConnectionId"
+          :connections="connections" 
+          :isConnected="isConnected"
+          :is-capturing="isConnectionCapturing"
+          @clear-connections="clearConnectionsData"
+          @toggle-capture="handleToggleConnectionCapture"
+        />          
         <HttpTrafficViewer 
           v-show="activeTab === 'network'" 
           :requests="requests" 

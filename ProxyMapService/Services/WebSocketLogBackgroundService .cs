@@ -14,6 +14,7 @@ namespace ProxyMapService.Services
         private readonly ILogger<WebSocketLogBackgroundService> _internalLogger;
         private readonly ILogStorage _logStorage;
         private readonly IHttpTrafficStorage _httpTrafficStorage;
+        private readonly IConnectionStorage _connectionStorage;
         private readonly IOptionsMonitor<WebSocketMonitoringOptions> _monitoringOptions;
 
         public WebSocketLogBackgroundService(
@@ -21,12 +22,14 @@ namespace ProxyMapService.Services
             ILogger<WebSocketLogBackgroundService> internalLogger,
             ILogStorage logStorage,
             IHttpTrafficStorage httpTrafficStorage,
+            IConnectionStorage connectionStorage,
             IOptionsMonitor<WebSocketMonitoringOptions> monitoringOptions)
         {
             _hubContext = hubContext;
             _internalLogger = internalLogger;
             _logStorage = logStorage;
             _httpTrafficStorage = httpTrafficStorage;
+            _connectionStorage = connectionStorage;
             _monitoringOptions = monitoringOptions;
 
             int capacity = monitoringOptions.CurrentValue.QueueCapacity;
@@ -48,6 +51,7 @@ namespace ProxyMapService.Services
         {
             int maxLogEntries = _monitoringOptions.CurrentValue.EventLog.MaxEntries;
             int maxTrafficEntries = _monitoringOptions.CurrentValue.TrafficMonitor.MaxEntries;
+            int maxConnectionEntries = _monitoringOptions.CurrentValue.ConnectionMonitor.MaxEntries;
 
             var parallelOptions = new ParallelOptions
             {
@@ -91,6 +95,21 @@ namespace ProxyMapService.Services
                         case HttpResponseBodyEntry body:
                             _httpTrafficStorage.AddResponseBodyEntry(body);
                             await _hubContext.Clients.All.SendAsync("HttpResponseBody", new HttpBodyPayload(HttpBodyDto.CreateWithoutContent(body.Dto), maxTrafficEntries) , token);
+                            break;
+
+                        case ConnectionStartedEntry started:
+                            _connectionStorage.AddEntry(started);
+                            await _hubContext.Clients.All.SendAsync("ConnectionStarted", new ConnectionStartedPayload(started.Dto, maxConnectionEntries), token);
+                            break;
+
+                        case ConnectionUpdateEntry update:
+                            _connectionStorage.AddEntry(update);
+                            await _hubContext.Clients.All.SendAsync("ConnectionUpdate", new ConnectionUpdatePayload(update.Dto, maxConnectionEntries), token);
+                            break;
+
+                        case ConnectionEndedEntry ended:
+                            _connectionStorage.AddEntry(ended);
+                            await _hubContext.Clients.All.SendAsync("ConnectionEnded", new ConnectionEndedPayload(ended.Dto, maxConnectionEntries), token);
                             break;
 
                     }

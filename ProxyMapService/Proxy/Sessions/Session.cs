@@ -162,6 +162,7 @@ namespace ProxyMapService.Proxy.Sessions
                     }
                 } while (step != HandleStep.Terminate);
                 context.CompleteAllRequests();
+                proxyCounters.SessionsCounter?.OnSessionEnded(context);
             }
             finally
             {

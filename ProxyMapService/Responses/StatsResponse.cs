@@ -35,6 +35,7 @@ namespace ProxyMapService.Responses
         public required long cacheBytesSent { get; set; }
         public required bool logCapture { get; set; }
         public required bool httpCapture { get; set; }
+        public required bool connectionCapture { get; set; }
         public required IEnumerable<PortRange> listenPorts { get; set; }
 #pragma warning restore IDE1006 // Naming Styles
     }
