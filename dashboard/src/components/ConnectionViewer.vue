@@ -117,6 +117,28 @@ const filters = reactive<ConnectionColumnFilters>(
   ) as ConnectionColumnFilters
 )
 
+// Persist a plain boolean ("true"/"false"), defaulting to off when missing/invalid.
+const ACTIVE_FIRST_STORAGE_KEY = 'connectionsActiveFirst'
+
+function loadActiveFirst(): boolean {
+  try {
+    return localStorage.getItem(ACTIVE_FIRST_STORAGE_KEY) === 'true'
+  } catch (err) {
+    console.error('Failed to load active-first setting from localStorage:', err)
+    return false
+  }
+}
+
+const activeFirst = ref(loadActiveFirst())
+
+watch(activeFirst, (value) => {
+  try {
+    localStorage.setItem(ACTIVE_FIRST_STORAGE_KEY, value ? 'true' : 'false')
+  } catch (err) {
+    console.error('Failed to save active-first setting to localStorage:', err)
+  }
+})
+
 const valueGetters: Record<ConnectionColumnKey, (conn: ConnectionEntry) => string> = {
   time: conn => new Date(conn.timestamp).toLocaleTimeString(),
   inbound: conn => conn.inbound ?? '',
@@ -148,6 +170,14 @@ const filteredConnections = computed<ConnectionEntry[]>(() => {
     })
   })
 })
+
+// When enabled, show active (green-highlighted) connections first, then all the rest.
+// Sort() is stable in modern JS, so the original order is preserved within each group.
+const sortedConnections = computed<ConnectionEntry[]>(() => {
+  if (!activeFirst.value) return filteredConnections.value
+  return [...filteredConnections.value]
+    .sort((a, b) => Number(a.ended) - Number(b.ended))
+})
 </script>
 
 <template>
@@ -165,6 +195,13 @@ const filteredConnections = computed<ConnectionEntry[]>(() => {
         </button>
       </div>
       <div class="controls">
+        <label class="active-first-toggle">
+          <input
+            type="checkbox"
+            v-model="activeFirst"
+          >
+          Active first
+        </label>
         <div class="columns-menu">
           <button class="btn-columns">
             Columns ▼
@@ -240,7 +277,7 @@ const filteredConnections = computed<ConnectionEntry[]>(() => {
               <td :colspan="displayedColumns.length" class="empty-row">No connections captured yet...</td>
             </tr>
             <tr
-              v-for="conn in filteredConnections"
+              v-for="conn in sortedConnections"
               :key="conn.id"
               :class="[getRowClass(conn), { 'active-row': selectedId === conn.id }]"
               @click="selectRow(conn.id)"
@@ -533,6 +570,20 @@ const filteredConnections = computed<ConnectionEntry[]>(() => {
 }
 .controls div, .controls button {
   margin-left: 10px;
+}
+.active-first-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+
+  font-size: 13px;
+  color: #ddd;
+  cursor: pointer;
+  user-select: none;
+}
+.active-first-toggle input {
+  margin: 0;
+  cursor: pointer;
 }
 .filters-row th {
     padding: 4px;
