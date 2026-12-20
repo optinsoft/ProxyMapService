@@ -258,18 +258,7 @@ const filteredConnections = computed<ConnectionEntry[]>(() => {
                   {{ conn.mode || '-' }}
                 </template>
                 <template v-else-if="column.key === 'route'">
-                  <span
-                    :class="[
-                      'route-badge',
-                      {
-                        direct: 'route-direct',
-                        file: 'route-file',
-                        deny: 'route-deny'
-                      }[(conn.route ?? '').toLowerCase().split(' ').pop()!] || 'route-proxy'
-                    ]"
-                  >
-                    {{ conn.route || '-' }}
-                  </span>
+                  {{ conn.route || '-' }}
                 </template>
                 <template v-else-if="column.key === 'clientProto'">
                   {{ getConnectionProto(conn, 'clientProto') }}
@@ -326,10 +315,10 @@ const filteredConnections = computed<ConnectionEntry[]>(() => {
             <p><strong>Client Protocol:</strong> <span class="mono">{{ selectedConnection.clientProto || '-' }}</span></p>
             <p><strong>Target Protocol:</strong> <span class="mono">{{ selectedConnection.targetProto || '-' }}</span></p>
             <p><strong>Target Host:</strong> <span class="mono">{{ selectedConnection.targetHost || '-' }}</span></p>
-            <p><strong>Sent (to target):</strong> <span class="mono">{{ formatBytes(selectedConnection.outgoingSent) }}</span></p>
-            <p><strong>Received (from target):</strong> <span class="mono">{{ formatBytes(selectedConnection.outgoingReceived) }}</span></p>
-            <p><strong>Incoming Sent:</strong> <span class="mono">{{ formatBytes(selectedConnection.incomingSent) }}</span></p>
-            <p><strong>Incoming Received:</strong> <span class="mono">{{ formatBytes(selectedConnection.incomingReceived) }}</span></p>
+            <p><strong>Upstream Sent:</strong> <span class="mono">{{ formatBytes(selectedConnection.outgoingSent) }}</span></p>
+            <p><strong>Upstream Received:</strong> <span class="mono">{{ formatBytes(selectedConnection.outgoingReceived) }}</span></p>
+            <p><strong>Downstream Sent:</strong> <span class="mono">{{ formatBytes(selectedConnection.incomingSent) }}</span></p>
+            <p><strong>Downstream Received:</strong> <span class="mono">{{ formatBytes(selectedConnection.incomingReceived) }}</span></p>
             <p><strong>Duration:</strong> <span class="mono">{{ selectedConnection.durationMs !== null ? formatDuration(selectedConnection.durationMs) : '-' }}</span></p>
           </div>
         </div>
@@ -395,11 +384,14 @@ const filteredConnections = computed<ConnectionEntry[]>(() => {
 
 .connections-table td { padding: 8px 10px; border-bottom: 1px solid #2d2d2d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .connections-table tbody tr:hover { background-color: #2a2a2a; }
-.connections-table tbody tr.conn-active-row:not(.active-row) { background-color: rgba(76, 175, 80, 0.08); }
-.connections-table tbody tr.conn-active-row:not(.active-row) .cell-time { color: #6dbf7a; }
-.connections-table tbody tr.conn-rejected-row:not(.active-row) { background-color: rgba(244, 67, 54, 0.08); }
-.connections-table tbody tr.conn-rejected-row:not(.active-row) .cell-time { color: #ef7a70; }
+.connections-table tbody tr.conn-active-row:not(.active-row) { background-color: rgba(76, 175, 80, 0.14); }
+.connections-table tbody tr.conn-active-row:not(.active-row) td { color: #81c784; }
+.connections-table tbody tr.conn-active-row:not(.active-row) td.cell-sent,
+.connections-table tbody tr.conn-active-row:not(.active-row) td.cell-received { color: #a5d6a7; }
+.connections-table tbody tr.conn-rejected-row:not(.active-row) { background-color: rgba(244, 67, 54, 0.12); }
+.connections-table tbody tr.conn-rejected-row:not(.active-row) td { color: #ef7a70; }
 .connections-table tbody tr.active-row { background-color: #094771 !important; color: #fff; }
+.connections-table tbody tr.active-row td { color: #fff; }
 
 .empty-row { text-align: center; color: #666; padding: 40px !important; font-style: italic; }
 
@@ -413,13 +405,6 @@ const filteredConnections = computed<ConnectionEntry[]>(() => {
 .cell-sent { color: #e3e3e3; font-family: monospace; text-align: right; }
 .cell-received { color: #e3e3e3; font-family: monospace; text-align: right; }
 .cell-duration { font-family: monospace; text-align: right; padding-right: 15px !important; }
-
-/* Route badges */
-.route-badge { padding: 2px 6px; border-radius: 3px; font-size: 11px; font-family: monospace; }
-.route-proxy { background: rgba(33, 150, 243, 0.15); color: #64b5f6; }
-.route-direct { background: rgba(76, 175, 80, 0.15); color: #81c784; }
-.route-file { background: rgba(255, 193, 7, 0.15); color: #ffd54f; }
-.route-deny { background: rgba(244, 67, 54, 0.15); color: #ef5350; }
 
 .splitter {
   width: 5px;
