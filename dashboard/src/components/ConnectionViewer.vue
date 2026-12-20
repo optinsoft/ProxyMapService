@@ -391,7 +391,6 @@ const filteredConnections = computed<ConnectionEntry[]>(() => {
 .connections-table tbody tr.conn-active-row:not(.active-row) td { color: #81c784; }
 .connections-table tbody tr.conn-active-row:not(.active-row) td.cell-sent,
 .connections-table tbody tr.conn-active-row:not(.active-row) td.cell-received { color: #a5d6a7; }
-.connections-table tbody tr.conn-rejected-row:not(.active-row) { background-color: rgba(244, 67, 54, 0.12); }
 .connections-table tbody tr.conn-rejected-row:not(.active-row) td { color: #ef7a70; }
 .connections-table tbody tr.active-row { background-color: #094771 !important; color: #fff; }
 .connections-table tbody tr.active-row td { color: #fff; }
