@@ -615,6 +615,8 @@ const sortedConnections = computed<ConnectionEntry[]>(() => {
   color: #ddd;
   cursor: pointer;
   user-select: none;
+
+  margin-left: 16px;
 }
 .active-first-toggle input {
   margin: 0;
