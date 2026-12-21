@@ -139,6 +139,28 @@ watch(activeFirst, (value) => {
   }
 })
 
+// Persist a plain boolean ("true"/"false"), defaulting to off when missing/invalid.
+const NEWEST_FIRST_STORAGE_KEY = 'connectionsNewestFirst'
+
+function loadNewestFirst(): boolean {
+  try {
+    return localStorage.getItem(NEWEST_FIRST_STORAGE_KEY) === 'true'
+  } catch (err) {
+    console.error('Failed to load newest-first setting from localStorage:', err)
+    return false
+  }
+}
+
+const newestFirst = ref(loadNewestFirst())
+
+watch(newestFirst, (value) => {
+  try {
+    localStorage.setItem(NEWEST_FIRST_STORAGE_KEY, value ? 'true' : 'false')
+  } catch (err) {
+    console.error('Failed to save newest-first setting to localStorage:', err)
+  }
+})
+
 const valueGetters: Record<ConnectionColumnKey, (conn: ConnectionEntry) => string> = {
   time: conn => new Date(conn.timestamp).toLocaleTimeString(),
   inbound: conn => conn.inbound ?? '',
@@ -171,12 +193,18 @@ const filteredConnections = computed<ConnectionEntry[]>(() => {
   })
 })
 
-// When enabled, show active (green-highlighted) connections first, then all the rest.
-// Sort() is stable in modern JS, so the original order is preserved within each group.
 const sortedConnections = computed<ConnectionEntry[]>(() => {
-  if (!activeFirst.value) return filteredConnections.value
-  return [...filteredConnections.value]
-    .sort((a, b) => Number(a.ended) - Number(b.ended))
+  let rows = filteredConnections.value
+  // Newest first: reverse the (insertion-ordered) list, so the latest rows are on top.
+  if (newestFirst.value) {
+    rows = [...rows].reverse()
+  }
+  // When enabled, show active (green-highlighted) connections first, then all the rest.
+  // Sort() is stable in modern JS, so the relative order is preserved within each group.
+  if (activeFirst.value) {
+    rows = [...rows].sort((a, b) => Number(a.ended) - Number(b.ended))
+  }
+  return rows
 })
 </script>
 
@@ -195,6 +223,13 @@ const sortedConnections = computed<ConnectionEntry[]>(() => {
         </button>
       </div>
       <div class="controls">
+        <label class="active-first-toggle">
+          <input
+            type="checkbox"
+            v-model="newestFirst"
+          >
+          Newest first
+        </label>
         <label class="active-first-toggle">
           <input
             type="checkbox"

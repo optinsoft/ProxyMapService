@@ -181,6 +181,28 @@ const displayedColumns = computed(() =>
     allColumns.filter(c => visibleColumns.value.includes(c.key))
 )
 
+// Persist a plain boolean ("true"/"false"), defaulting to off when missing/invalid.
+const NEWEST_FIRST_STORAGE_KEY = 'httpTrafficNewestFirst'
+
+function loadNewestFirst(): boolean {
+  try {
+    return localStorage.getItem(NEWEST_FIRST_STORAGE_KEY) === 'true'
+  } catch (err) {
+    console.error('Failed to load newest-first setting from localStorage:', err)
+    return false
+  }
+}
+
+const newestFirst = ref(loadNewestFirst())
+
+watch(newestFirst, (value) => {
+  try {
+    localStorage.setItem(NEWEST_FIRST_STORAGE_KEY, value ? 'true' : 'false')
+  } catch (err) {
+    console.error('Failed to save newest-first setting to localStorage:', err)
+  }
+})
+
 const filters = reactive<ColumnFilters>(
   Object.fromEntries(
     allColumns.map(c => [c.key, ''])
@@ -224,6 +246,12 @@ const filteredTransactions = computed<MergedTrafficEntry[]>(() => {
     })
   })
 })
+
+// Newest first: reverse the (chronological) list, so the latest transactions are on top.
+const displayTransactions = computed<MergedTrafficEntry[]>(() => {
+  if (!newestFirst.value) return filteredTransactions.value
+  return [...filteredTransactions.value].reverse()
+})
 </script>
 
 <template>
@@ -241,6 +269,13 @@ const filteredTransactions = computed<MergedTrafficEntry[]>(() => {
         </button>
       </div>
       <div class="controls">
+        <label class="newest-first-toggle">
+          <input
+            type="checkbox"
+            v-model="newestFirst"
+          >
+          Newest first
+        </label>
         <div class="columns-menu">
           <button class="btn-columns">
             Columns ▼
@@ -316,7 +351,7 @@ const filteredTransactions = computed<MergedTrafficEntry[]>(() => {
               <td :colspan="displayedColumns.length" class="empty-row">No transactions captured yet...</td>
             </tr>
             <tr 
-              v-for="(tx, index) in filteredTransactions" 
+              v-for="(tx, index) in displayTransactions" 
               :key="tx.id"
               :data-row-number="index + 1"
               :class="{ 'active-row': selectedId === tx.id, 'pending-row': !tx.completed }"
@@ -764,6 +799,21 @@ const filteredTransactions = computed<MergedTrafficEntry[]>(() => {
 }
 .controls div, .controls button {
   margin-left: 10px;
+}
+.newest-first-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+
+  font-size: 13px;
+  color: #ddd;
+  cursor: pointer;
+  user-select: none;
+}
+.newest-first-toggle input {
+  margin: 0;
+  cursor: pointer;
 }
 .filters-row th {
     padding: 4px;

@@ -148,7 +148,11 @@ const fetchConnectionHistory = async () => {
 const applyConnectionEntry = (entry: ConnectionEntry): void => {
   let row = connectionsIndex.get(entry.id)
   if (!row) {
-    row = { ...entry }
+    // Rows must be reactive: updates arrive via Object.assign on the object
+    // stored in connectionsIndex, and a raw (non-reactive) object would bypass
+    // Vue's reactivity entirely (no re-sort, no visible Sent/Received updates
+    // until some unrelated event triggers a re-render).
+    row = reactive({ ...entry })
     connectionsIndex.set(entry.id, row)
     connections.value.push(row)
   } else {

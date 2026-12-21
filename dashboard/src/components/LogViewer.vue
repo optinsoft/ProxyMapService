@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import type { LogEntry } from '../types/log'
 
 const props = defineProps<{
@@ -15,6 +15,34 @@ const emit = defineEmits<{
 
 const filterLevel = ref<string>('All')
 const logsContainer = ref<HTMLDivElement | null>(null)
+
+// Persist a plain boolean ("true"/"false"), defaulting to off when missing/invalid.
+const NEWEST_FIRST_STORAGE_KEY = 'logsNewestFirst'
+
+function loadNewestFirst(): boolean {
+  try {
+    return localStorage.getItem(NEWEST_FIRST_STORAGE_KEY) === 'true'
+  } catch (err) {
+    console.error('Failed to load newest-first setting from localStorage:', err)
+    return false
+  }
+}
+
+const newestFirst = ref(loadNewestFirst())
+
+watch(newestFirst, (value) => {
+  try {
+    localStorage.setItem(NEWEST_FIRST_STORAGE_KEY, value ? 'true' : 'false')
+  } catch (err) {
+    console.error('Failed to save newest-first setting to localStorage:', err)
+  }
+})
+
+// Newest first: reverse the (chronological) list, so the latest entries are on top.
+const displayLogs = computed(() => {
+  if (!newestFirst.value) return props.logs
+  return [...props.logs].reverse()
+})
 
 const getLogClass = (level: LogEntry['level']): string => {
   switch (level) {
@@ -38,9 +66,29 @@ const scrollToBottom = async (): Promise<void> => {
   }
 }
 
+const scrollToTop = async (): Promise<void> => {
+  await nextTick()
+  if (logsContainer.value) {
+    logsContainer.value.scrollTop = 0
+  }
+}
+
 watch(() => props.logs, () => {
-  scrollToBottom()
+  // Keep the newest entry in view regardless of the display order.
+  if (newestFirst.value) {
+    scrollToTop()
+  } else {
+    scrollToBottom()
+  }
 }, { deep: true })
+
+watch(newestFirst, (value) => {
+  if (value) {
+    scrollToTop()
+  } else {
+    scrollToBottom()
+  }
+})
 
 const handleClear = (): void => {
   emit('clear-logs')
@@ -68,6 +116,13 @@ const handleToggle = (): void => {
       </div>
 
       <div class="controls">
+        <label class="newest-first-toggle">
+          <input
+            type="checkbox"
+            v-model="newestFirst"
+          >
+          Newest first
+        </label>
         <select v-model="filterLevel">
           <option value="All">All levels</option>
           <option value="Debug">Debug</option>
@@ -85,7 +140,7 @@ const handleToggle = (): void => {
       </div>
       
       <div 
-        v-for="(log, index) in logs" 
+        v-for="(log, index) in displayLogs" 
         :key="index"
         v-show="filterLevel === 'All' || log.level === filterLevel"
         :data-row-number="index + 1"
@@ -135,6 +190,21 @@ const handleToggle = (): void => {
   padding: 5px 10px;
   margin-left: 10px;
   border-radius: 4px;
+  cursor: pointer;
+}
+.newest-first-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+
+  font-size: 13px;
+  color: #ddd;
+  cursor: pointer;
+  user-select: none;
+}
+.newest-first-toggle input {
+  margin: 0;
   cursor: pointer;
 }
 .console { 
