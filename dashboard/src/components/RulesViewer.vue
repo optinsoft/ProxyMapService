@@ -64,6 +64,25 @@ const cacheRulesSummary = (rules: CacheRuleData[]): string => {
 const cacheRulesLabel = (rules: CacheRuleData[] | null): string =>
   rules === null ? '' : `Cache Rules ${cacheRulesSummary(rules)}`
 
+// "(1): [ http://p1:8888 ]" / "(2): [ http://p1:8888, ... ]" / "(0): []"
+const proxyServersSummary = (servers: ProxyServerData[]): string => {
+  const count = servers.length
+  const [first] = servers
+  const inner = count === 1 && first
+    ? ` ${proxyServerItemLabel(first)} `
+    : count > 1 && first
+      ? ` ${proxyServerItemLabel(first)}, ... `
+      : ''
+  return `(${count}): [${inner}]`
+}
+
+// "Proxy Servers (1): [ http://p1:8888 ]"
+const proxyServersLabel = (servers: ProxyServerData[] | null): string =>
+  servers === null ? '' : `Proxy Servers ${proxyServersSummary(servers)}`
+
+const proxyServerItemLabel = (s: ProxyServerData): string =>
+  `${s.proxyType.toLowerCase()}://${s.host}:${s.port}`
+
 // True when the rule sets at least one explicit override (anything besides the
 // action itself). Null fields are inherited from the mapping level.
 const hasAnyOverride = (rule: HostRuleData): boolean =>
@@ -252,14 +271,7 @@ const mappingsSummary = computed(() => {
                     </template>
 
                     <template v-if="m.proxyServers && m.proxyServers.length > 0">
-                      <div><strong>Proxy Servers ({{ m.proxyServers.length }}):</strong></div>
-                      <div>
-                        <p v-for="(s, si) in m.proxyServers" :key="si">
-                          <code class="mono">{{ s.proxyType.toLowerCase() }}://{{ s.host }}:{{ s.port }}</code>
-                          <span v-if="s.username"> · Username: {{ s.username }}</span>
-                          <span v-if="s.password"> · Password: <code class="mono">{{ s.password }}</code></span>
-                        </p>
-                      </div>
+                      <p class="grid-span"><code class="mono">{{ proxyServersLabel(m.proxyServers) }}</code></p>
                     </template>
 
                     <template v-if="m.requestHeaders">
@@ -312,8 +324,7 @@ const mappingsSummary = computed(() => {
                     </template>
 
                     <template v-if="m.cacheRules !== null">
-                      <div><strong>Cache Rules:</strong></div>
-                      <div><p>{{ cacheRulesSummary(m.cacheRules) }}</p></div>
+                      <p class="grid-span"><code class="mono">{{ cacheRulesLabel(m.cacheRules) }}</code></p>
                     </template>
                   </div>
                 </div>
@@ -656,6 +667,10 @@ const mappingsSummary = computed(() => {
 
 .details-grid p {
   margin: 2px 0;
+}
+
+.details-grid .grid-span {
+  grid-column: 1 / -1;
 }
 
 .badge {
