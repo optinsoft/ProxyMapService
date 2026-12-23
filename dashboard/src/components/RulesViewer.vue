@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import type {
   RulesData, PortMappingData, HostRuleData, HeadersRuleData,
-  ProxyServerData, AuthenticationData, CertificateData
+  ProxyServerData, AuthenticationData, CertificateData, CacheRuleData
 } from '../types/rules'
 
 const props = defineProps<{
@@ -45,6 +45,25 @@ const actionClass = (action: string): string => {
 // A HostRule with Action = Allow inherits the action of its mapping.
 const ruleActionLabel = (rule: HostRuleData): string => rule.action === 'Allow' ? 'inherit' : rule.action
 
+const cacheRuleLabel = (rule: CacheRuleData): string =>
+  rule.pattern ?? rule.acceptPattern ?? rule.contentTypePattern ?? '(any)'
+
+// "(1): [ /images ]" / "(2): [ /images, ... ]" / "(0): []"
+const cacheRulesSummary = (rules: CacheRuleData[]): string => {
+  const count = rules.length
+  const [first] = rules
+  const inner = count === 1 && first
+    ? ` ${cacheRuleLabel(first)} `
+    : count > 1 && first
+      ? ` ${cacheRuleLabel(first)}, ... `
+      : ''
+  return `(${count}): [${inner}]`
+}
+
+// "Cache Rules (1): [ /images ]"
+const cacheRulesLabel = (rules: CacheRuleData[] | null): string =>
+  rules === null ? '' : `Cache Rules ${cacheRulesSummary(rules)}`
+
 // True when the rule sets at least one explicit override (anything besides the
 // action itself). Null fields are inherited from the mapping level.
 const hasAnyOverride = (rule: HostRuleData): boolean =>
@@ -65,7 +84,7 @@ const hasAnyOverride = (rule: HostRuleData): boolean =>
   || rule.disableDowngradeToHttp1ForCache !== null
   || rule.enableDowngradeToHttp1ForOverwrittenHost !== null
   || rule.rootDir !== null
-  || rule.cacheRulesCount > 0
+  || rule.cacheRules !== null
 
 const hasInheritValue = (v: unknown): boolean => v === null || v === undefined
 
@@ -80,8 +99,17 @@ const headersSummary = (headers: HeadersRuleData | null): string => {
 
 const upstreamProxyLabel = (m: PortMappingData): string => {
   if (m.proxyServer) return `${m.proxyServer.host}:${m.proxyServer.port}`
-  if (m.proxyServers && m.proxyServers.length > 0) {
-    return m.proxyServers.map(s => `${s.host}:${s.port}`).join(', ')
+  if (m.proxyServers !== null) {
+    // "Proxy Servers (0): []", "Proxy Servers (1): [ proxy ]",
+    // "Proxy Servers (N): [ proxy, ... ]"; the full list is shown in the expanded row.
+    const count = m.proxyServers.length
+    const [first] = m.proxyServers
+    const inner = count === 1 && first
+      ? ` ${first.host}:${first.port} `
+      : count > 1 && first
+        ? ` ${first.host}:${first.port}, ... `
+        : ''
+    return `Proxy Servers (${count}): [${inner}]`
   }
   return 'direct'
 }
@@ -215,8 +243,11 @@ const mappingsSummary = computed(() => {
                     <template v-if="m.proxyServer">
                       <div><strong>Upstream Proxy:</strong></div>
                       <div>
-                        <p><code class="mono">{{ m.proxyServer.proxyType.toLowerCase() }}://{{ m.proxyServer.host }}:{{ m.proxyServer.port }}</code> · ResolveIP: {{ m.proxyServer.resolveIP }}</p>
-                        <p>Username: {{ m.proxyServer.username || '(empty)' }} · Password: <code class="mono">{{ m.proxyServer.password || '(empty)' }}</code></p>
+                        <p>
+                          <code class="mono">{{ m.proxyServer.proxyType.toLowerCase() }}://{{ m.proxyServer.host }}:{{ m.proxyServer.port }}</code> · ResolveIP: {{ m.proxyServer.resolveIP }}
+                          <span v-if="m.proxyServer.username"> · Username: {{ m.proxyServer.username }}</span>
+                          <span v-if="m.proxyServer.password"> · Password: <code class="mono">{{ m.proxyServer.password }}</code></span>
+                        </p>
                       </div>
                     </template>
 
@@ -225,7 +256,8 @@ const mappingsSummary = computed(() => {
                       <div>
                         <p v-for="(s, si) in m.proxyServers" :key="si">
                           <code class="mono">{{ s.proxyType.toLowerCase() }}://{{ s.host }}:{{ s.port }}</code>
-                          · Username: {{ s.username || '(empty)' }} · Password: <code class="mono">{{ s.password || '(empty)' }}</code>
+                          <span v-if="s.username"> · Username: {{ s.username }}</span>
+                          <span v-if="s.password"> · Password: <code class="mono">{{ s.password }}</code></span>
                         </p>
                       </div>
                     </template>
@@ -279,9 +311,9 @@ const mappingsSummary = computed(() => {
                       </div>
                     </template>
 
-                    <template v-if="m.cacheRulesCount > 0">
+                    <template v-if="m.cacheRules !== null">
                       <div><strong>Cache Rules:</strong></div>
-                      <div><p>{{ m.cacheRulesCount }} rule(s) at the mapping level</p></div>
+                      <div><p>{{ cacheRulesSummary(m.cacheRules) }}</p></div>
                     </template>
                   </div>
                 </div>
@@ -357,7 +389,7 @@ const mappingsSummary = computed(() => {
                       <p v-if="rule.disableDowngradeToHttp1ForCache !== null">DisableDowngradeToHttp1ForCache: {{ rule.disableDowngradeToHttp1ForCache }}</p>
                       <p v-if="rule.enableDowngradeToHttp1ForOverwrittenHost !== null">EnableDowngradeToHttp1ForOverwrittenHost: {{ rule.enableDowngradeToHttp1ForOverwrittenHost }}</p>
                       <p v-if="rule.rootDir">RootDir: <code class="mono">{{ rule.rootDir }}</code></p>
-                      <p v-if="rule.cacheRulesCount > 0">Cache rules: {{ rule.cacheRulesCount }}</p>
+                      <p v-if="rule.cacheRules !== null">{{ cacheRulesLabel(rule.cacheRules) }}</p>
                       <p v-if="!hasAnyOverride(rule)">
                         <span class="inherit-value">no overrides — the rule only changes the action</span>
                       </p>
@@ -389,8 +421,11 @@ const mappingsSummary = computed(() => {
                     <template v-if="rule.proxyServer">
                       <div><strong>Proxy Server:</strong></div>
                       <div>
-                        <p><code class="mono">{{ rule.proxyServer.proxyType.toLowerCase() }}://{{ rule.proxyServer.host }}:{{ rule.proxyServer.port }}</code> · ResolveIP: {{ rule.proxyServer.resolveIP }}</p>
-                        <p>Username: {{ rule.proxyServer.username || '(empty)' }} · Password: <code class="mono">{{ rule.proxyServer.password || '(empty)' }}</code></p>
+                        <p>
+                          <code class="mono">{{ rule.proxyServer.proxyType.toLowerCase() }}://{{ rule.proxyServer.host }}:{{ rule.proxyServer.port }}</code> · ResolveIP: {{ rule.proxyServer.resolveIP }}
+                          <span v-if="rule.proxyServer.username"> · Username: {{ rule.proxyServer.username }}</span>
+                          <span v-if="rule.proxyServer.password"> · Password: <code class="mono">{{ rule.proxyServer.password }}</code></span>
+                        </p>
                       </div>
                     </template>
 

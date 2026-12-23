@@ -33,7 +33,7 @@ export interface PortMappingData {
   sslClientOptions: SslClientOverrideData | null
   sslServerOptions: SslServerOverrideData | null
   dnsOptions: DnsOverrideData | null
-  cacheRulesCount: number
+  cacheRules: CacheRuleData[] | null
   wireGuardTunnel: string | null
 }
 
@@ -61,7 +61,7 @@ export interface HostRuleData {
   sslClientOptions: SslClientOverrideData | null
   sslServerOptions: SslServerOverrideData | null
   dnsOptions: DnsOverrideData | null
-  cacheRulesCount: number
+  cacheRules: CacheRuleData[] | null
 }
 
 export interface GlobalDefaultsData {
@@ -111,6 +111,14 @@ export interface CertificateData {
   storeLocation: string | null
   storeName: string | null
   subject: string | null
+}
+
+export interface CacheRuleData {
+  pattern: string | null
+  acceptPattern: string | null
+  contentTypePattern: string | null
+  maxAge: number
+  ignoreCacheControl: boolean
 }
 
 export interface TrustedCaData {

@@ -85,7 +85,7 @@ namespace ProxyMapService.Controllers
                 sslClientOptions = BuildSslClientOverride(mapping.SslClientOptions),
                 sslServerOptions = BuildSslServerOverride(mapping.SslServerOptions),
                 dnsOptions = BuildDnsOverride(mapping.DnsOptions),
-                cacheRulesCount = mapping.CacheRules?.Items.Count ?? 0,
+                cacheRules = mapping.CacheRules != null ? mapping.CacheRules.Items.Select(BuildCacheRule).ToList() : null,
                 wireGuardTunnel = mapping.WireGuardTunnel
             };
         }
@@ -117,7 +117,7 @@ namespace ProxyMapService.Controllers
                 sslClientOptions = BuildSslClientOverride(rule.SslClientOptions),
                 sslServerOptions = BuildSslServerOverride(rule.SslServerOptions),
                 dnsOptions = BuildDnsOverride(rule.DnsOptions),
-                cacheRulesCount = rule.HostCacheRules?.Count ?? 0
+                cacheRules = rule.HostCacheRules?.Select(BuildCacheRule).ToList()
             };
         }
 
@@ -151,6 +151,18 @@ namespace ProxyMapService.Controllers
                 password = SecretMasker.Display(proxyServer.PasswordSource),
                 resolveIP = proxyServer.ResolveIP,
                 usernameParametersCount = proxyServer.UsernameParameters.Count
+            };
+        }
+
+        private static CacheRuleResponse BuildCacheRule(CacheRule cacheRule)
+        {
+            return new CacheRuleResponse
+            {
+                pattern = cacheRule.Pattern,
+                acceptPattern = cacheRule.AcceptPattern,
+                contentTypePattern = cacheRule.ContentTypePattern,
+                maxAge = cacheRule.MaxAge,
+                ignoreCacheControl = cacheRule.IgnoreCacheControl
             };
         }
 

@@ -27,7 +27,8 @@ namespace ProxyMapService.Responses
         public required SslClientOverrideResponse? sslClientOptions { get; set; }
         public required SslServerOverrideResponse? sslServerOptions { get; set; }
         public required DnsOverrideResponse? dnsOptions { get; set; }
-        public required int cacheRulesCount { get; set; }
+        /// <summary>Host-level cache rules; null when the rule defines none (inherited).</summary>
+        public required List<CacheRuleResponse>? cacheRules { get; set; }
     }
 #pragma warning restore IDE1006 // Naming Styles
 }
