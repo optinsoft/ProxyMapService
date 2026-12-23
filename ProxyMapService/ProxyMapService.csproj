@@ -18,7 +18,7 @@
 		<Message Text="Publish archive created: $(_PublishArchivePath)" Importance="high" />
 	</Target>
 
-	<Target Name="PublishVueApp" BeforeTargets="ComputeFilesToPublish">
+	<Target Name="PublishVueApp" BeforeTargets="BeforeBuild" Condition="'$(_IsPublishing)' == 'true' Or '$(DeployOnBuild)' == 'true'">
 		<PropertyGroup>
 			<VueAppDir>../dashboard/</VueAppDir>
 		</PropertyGroup>
@@ -30,13 +30,20 @@
 		<Exec Command="npm install --loglevel=error" WorkingDirectory="$(VueAppDir)" Condition="!Exists('$(VueAppDir)node_modules')" />
 
 		<Exec Command="npm run build" WorkingDirectory="$(VueAppDir)" />
+
+		<ItemGroup>
+			<Content Remove="wwwroot\ProxyMapDashboard\**" />
+			<Content Include="wwwroot\ProxyMapDashboard\**" CopyToPublishDirectory="PreserveNewest" />
+		</ItemGroup>
+
+		<RemoveDir Directories="$(PublishDir)wwwroot/ProxyMapDashboard" />
 	</Target>
 	
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>1.0.17</Version>
+    <Version>1.0.18</Version>
     <Authors>Vitaly Yakovlev (optinosft)</Authors>
     <Copyright>Vitaly Yakovlev, vitaly@optinosft.net</Copyright>
     <Description>Proxy mapping service: routes traffic through external proxy servers or bypasses them, with optional SSL decryption, per-port and per-host SSL/TLS options overrides, browser-like TLS fingerprints (Chrome/Firefox), response caching, HTTP/1.1 pipelining, HTTP/2 and WebSocket support, host blocking rules and a web dashboard.</Description>
