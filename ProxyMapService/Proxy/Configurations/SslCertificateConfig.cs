@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography.X509Certificates;
+﻿using ProxyMapService.Utils;
+using System.Security.Cryptography.X509Certificates;
 
 namespace ProxyMapService.Proxy.Configurations
 {
@@ -21,12 +22,13 @@ namespace ProxyMapService.Proxy.Configurations
                 _initialized = false;
             }
         }
+        /// <summary>Supports "${ENV_VARIABLE}" expansion with environment variables.</summary>
         public string? Password
         {
             get => _password;
             set
             {
-                _password = value;
+                _password = EnvironmentVariableExpander.Expand(value);
                 _initialized = false;
             }
         }

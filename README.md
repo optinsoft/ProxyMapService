@@ -39,6 +39,40 @@ Application settings are managed via `appsettings.json`. Instead of modifying th
 
 For your convenience, a sample file named `appsettings.Production-Example.json` is available in the `publish` directory. This file demonstrates how to properly configure the `ProxyMappings` rules. You can simply rename this file to `appsettings.Production.json` and modify it according to your needs.
 
+### Secrets and Environment Variables
+
+Secret values (JWT keys, proxy authentication passwords, certificate file passwords, WireGuard private keys, header rule values) do not have to be stored in `appsettings.json` in plain text. Any of these values may contain `${VARIABLE_NAME}` placeholders, which are substituted with environment variables when the configuration is loaded:
+
+```json
+"Authentication": {
+	"Jwt": {
+		"Enabled": true,
+		"Key": "${JWT_SECRET_KEY}"
+	}
+},
+"ProxyMappings": [
+	{
+		"Listen": { "Port": 5001 },
+		"Authentication": {
+			"Required": true,
+			"Verify": true,
+			"Password": "${PROXY_PASSWORD}"
+		}
+	}
+],
+"WireGuardTunnels": {
+	"MyTunnel": {
+		"ClientPrivateKey": "${WG_PRIVATE_KEY}"
+	}
+}
+```
+
+Rules:
+
+* If the variable is not set, the raw `${VARIABLE_NAME}` text is kept unchanged, so a missing configuration remains visible instead of silently turning into an empty value.
+* `$${VARIABLE}` is an escape that produces the literal text `${VARIABLE}` without expansion.
+* Alternatively, any configuration value can be overridden with an environment variable using the standard ASP.NET Core naming convention with double underscores (`:` → `__`), e.g. `Authentication__Jwt__Key=...`.
+
 ## Run
 
 Navigate to the publish directory and launch the executable:

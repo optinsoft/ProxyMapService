@@ -132,7 +132,10 @@ if (jwtAuthEnabled)
                 ValidateAudience = true,
                 ValidIssuer = jwtAuthConfig.GetValue<string>("Issuer"),
                 ValidAudience = jwtAuthConfig.GetValue<string>("Audience"),
-                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtAuthConfig.GetValue<string>("Key") ?? string.Empty))
+                // "${ENV_VARIABLE}" placeholders in the JWT secret are expanded with environment
+                // variables, so the key can be kept out of appsettings.json.
+                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(
+                    EnvironmentVariableExpander.Expand(jwtAuthConfig.GetValue<string>("Key")) ?? string.Empty))
             };
             options.Events = new JwtBearerEvents
             {
