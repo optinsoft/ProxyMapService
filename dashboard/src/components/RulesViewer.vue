@@ -76,10 +76,6 @@ const proxyServersSummary = (servers: ProxyServerData[]): string => {
   return `(${count}): [${inner}]`
 }
 
-// "Proxy Servers (1): [ http://p1:8888 ]"
-const proxyServersLabel = (servers: ProxyServerData[] | null): string =>
-  servers === null ? '' : `Proxy Servers ${proxyServersSummary(servers)}`
-
 const proxyServerItemLabel = (s: ProxyServerData): string =>
   `${s.proxyType.toLowerCase()}://${s.host}:${s.port}`
 
@@ -271,7 +267,8 @@ const mappingsSummary = computed(() => {
                     </template>
 
                     <template v-if="m.proxyServers && m.proxyServers.length > 0">
-                      <p class="grid-span"><code class="mono">{{ proxyServersLabel(m.proxyServers) }}</code></p>
+                      <div><strong>Proxy Servers ({{ m.proxyServers.length }}):</strong></div>
+                      <div><p><code class="mono">{{ proxyServersSummary(m.proxyServers) }}</code></p></div>
                     </template>
 
                     <template v-if="m.requestHeaders">
@@ -324,7 +321,8 @@ const mappingsSummary = computed(() => {
                     </template>
 
                     <template v-if="m.cacheRules !== null">
-                      <p class="grid-span"><code class="mono">{{ cacheRulesLabel(m.cacheRules) }}</code></p>
+                      <div><strong>Cache Rules ({{ m.cacheRules.length }}):</strong></div>
+                      <div><p><code class="mono">{{ cacheRulesSummary(m.cacheRules) }}</code></p></div>
                     </template>
                   </div>
                 </div>
@@ -667,10 +665,6 @@ const mappingsSummary = computed(() => {
 
 .details-grid p {
   margin: 2px 0;
-}
-
-.details-grid .grid-span {
-  grid-column: 1 / -1;
 }
 
 .badge {
