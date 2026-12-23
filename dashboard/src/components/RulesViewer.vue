@@ -48,32 +48,30 @@ const ruleActionLabel = (rule: HostRuleData): string => rule.action === 'Allow' 
 const cacheRuleLabel = (rule: CacheRuleData): string =>
   rule.pattern ?? rule.acceptPattern ?? rule.contentTypePattern ?? '(any)'
 
-// "(1): [ /images ]" / "(2): [ /images, ... ]" / "(0): []"
-const cacheRulesSummary = (rules: CacheRuleData[]): string => {
-  const count = rules.length
+// "[ /images ]" / "[ /images, ... ]" / "[]"
+const cacheRulesValue = (rules: CacheRuleData[]): string => {
   const [first] = rules
-  const inner = count === 1 && first
+  const inner = rules.length === 1 && first
     ? ` ${cacheRuleLabel(first)} `
-    : count > 1 && first
+    : rules.length > 1 && first
       ? ` ${cacheRuleLabel(first)}, ... `
       : ''
-  return `(${count}): [${inner}]`
+  return `[${inner}]`
 }
 
 // "Cache Rules (1): [ /images ]"
 const cacheRulesLabel = (rules: CacheRuleData[] | null): string =>
-  rules === null ? '' : `Cache Rules ${cacheRulesSummary(rules)}`
+  rules === null ? '' : `Cache Rules (${rules.length}): ${cacheRulesValue(rules)}`
 
-// "(1): [ http://p1:8888 ]" / "(2): [ http://p1:8888, ... ]" / "(0): []"
-const proxyServersSummary = (servers: ProxyServerData[]): string => {
-  const count = servers.length
+// "[ http://p1:8888 ]" / "[ http://p1:8888, ... ]" / "[]"
+const proxyServersValue = (servers: ProxyServerData[]): string => {
   const [first] = servers
-  const inner = count === 1 && first
+  const inner = servers.length === 1 && first
     ? ` ${proxyServerItemLabel(first)} `
-    : count > 1 && first
+    : servers.length > 1 && first
       ? ` ${proxyServerItemLabel(first)}, ... `
       : ''
-  return `(${count}): [${inner}]`
+  return `[${inner}]`
 }
 
 const proxyServerItemLabel = (s: ProxyServerData): string =>
@@ -268,7 +266,7 @@ const mappingsSummary = computed(() => {
 
                     <template v-if="m.proxyServers && m.proxyServers.length > 0">
                       <div><strong>Proxy Servers ({{ m.proxyServers.length }}):</strong></div>
-                      <div><p><code class="mono">{{ proxyServersSummary(m.proxyServers) }}</code></p></div>
+                      <div><p><code class="mono">{{ proxyServersValue(m.proxyServers) }}</code></p></div>
                     </template>
 
                     <template v-if="m.requestHeaders">
@@ -322,7 +320,7 @@ const mappingsSummary = computed(() => {
 
                     <template v-if="m.cacheRules !== null">
                       <div><strong>Cache Rules ({{ m.cacheRules.length }}):</strong></div>
-                      <div><p><code class="mono">{{ cacheRulesSummary(m.cacheRules) }}</code></p></div>
+                      <div><p><code class="mono">{{ cacheRulesValue(m.cacheRules) }}</code></p></div>
                     </template>
                   </div>
                 </div>
