@@ -696,6 +696,12 @@ const columnFilters = reactive<ColumnFilters>(
         >
           📊 Stats
         </button>  
+        <button
+          :class="['tab-btn', { active: activeTab === 'rules' }]"
+          @click="activeTab = 'rules'"
+        >
+          📐 Rules
+        </button>
         <button 
           :class="['tab-btn', { active: activeTab === 'logs' }]" 
           @click="activeTab = 'logs'"
@@ -713,12 +719,6 @@ const columnFilters = reactive<ColumnFilters>(
           @click="activeTab = 'network'"
         >
           🌐 HTTP Traffic
-        </button>
-        <button
-          :class="['tab-btn', { active: activeTab === 'rules' }]"
-          @click="activeTab = 'rules'"
-        >
-          📐 Rules
         </button>
       </div>
       <div class="tab-view-content">
