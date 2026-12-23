@@ -48,30 +48,18 @@ const ruleActionLabel = (rule: HostRuleData): string => rule.action === 'Allow' 
 const cacheRuleLabel = (rule: CacheRuleData): string =>
   rule.pattern ?? rule.acceptPattern ?? rule.contentTypePattern ?? '(any)'
 
-// "[ /images ]" / "[ /images, ... ]" / "[]"
-const cacheRulesValue = (rules: CacheRuleData[]): string => {
+// " /images " / "" — the first element inside the brackets; the brackets and the
+// ", ..." continuation marker are rendered (and dimmed) in the template.
+const cacheRulesInner = (rules: CacheRuleData[]): string => {
   const [first] = rules
-  const inner = rules.length === 1 && first
-    ? ` ${cacheRuleLabel(first)} `
-    : rules.length > 1 && first
-      ? ` ${cacheRuleLabel(first)}, ... `
-      : ''
-  return `[${inner}]`
+  return first ? ` ${cacheRuleLabel(first)} ` : ''
 }
 
-// "Cache Rules (1): [ /images ]"
-const cacheRulesLabel = (rules: CacheRuleData[] | null): string =>
-  rules === null ? '' : `Cache Rules (${rules.length}): ${cacheRulesValue(rules)}`
-
-// "[ http://p1:8888 ]" / "[ http://p1:8888, ... ]" / "[]"
-const proxyServersValue = (servers: ProxyServerData[]): string => {
+// " http://p1:8888 " / "" — the first element inside the brackets; the brackets
+// and the ", ..." continuation marker are rendered (and dimmed) in the template.
+const proxyServersInner = (servers: ProxyServerData[]): string => {
   const [first] = servers
-  const inner = servers.length === 1 && first
-    ? ` ${proxyServerItemLabel(first)} `
-    : servers.length > 1 && first
-      ? ` ${proxyServerItemLabel(first)}, ... `
-      : ''
-  return `[${inner}]`
+  return first ? ` ${proxyServerItemLabel(first)} ` : ''
 }
 
 const proxyServerItemLabel = (s: ProxyServerData): string =>
@@ -110,22 +98,8 @@ const headersSummary = (headers: HeadersRuleData | null): string => {
   return parts.join(' · ')
 }
 
-const upstreamProxyLabel = (m: PortMappingData): string => {
-  if (m.proxyServer) return `${m.proxyServer.host}:${m.proxyServer.port}`
-  if (m.proxyServers !== null) {
-    // "Proxy Servers (0): []", "Proxy Servers (1): [ proxy ]",
-    // "Proxy Servers (N): [ proxy, ... ]"; the full list is shown in the expanded row.
-    const count = m.proxyServers.length
-    const [first] = m.proxyServers
-    const inner = count === 1 && first
-      ? ` ${first.host}:${first.port} `
-      : count > 1 && first
-        ? ` ${first.host}:${first.port}, ... `
-        : ''
-    return `Proxy Servers (${count}): [${inner}]`
-  }
-  return 'direct'
-}
+const upstreamProxyLabel = (m: PortMappingData): string =>
+  m.proxyServer ? `${m.proxyServer.host}:${m.proxyServer.port}` : 'direct'
 
 const authSummary = (auth: AuthenticationData | null): string => {
   if (!auth) return ''
@@ -209,7 +183,11 @@ const mappingsSummary = computed(() => {
               <td>{{ bindLabel(m) }}</td>
               <td>{{ m.mode }}</td>
               <td><span :class="['badge', actionClass(m.action)]">{{ m.action }}</span></td>
-              <td><code class="mono">{{ upstreamProxyLabel(m) }}</code></td>
+              <td>
+                <code class="mono" v-if="m.proxyServer">{{ upstreamProxyLabel(m) }}</code>
+                <code class="mono" v-else-if="m.proxyServers !== null && !m.proxyServer">Proxy Servers ({{ m.proxyServers.length }}): <span class="bracket">[</span>{{ proxyServersInner(m.proxyServers) }}<span v-if="m.proxyServers.length > 1" class="bracket">, ... </span><span class="bracket">]</span></code>
+                <code class="mono" v-else>direct</code>
+              </td>
               <td>
                 <span v-if="m.wireGuardTunnel" class="badge badge-wg">WG: {{ m.wireGuardTunnel }}</span>
                 <span v-else class="inherit-value">none</span>
@@ -266,7 +244,7 @@ const mappingsSummary = computed(() => {
 
                     <template v-if="m.proxyServers && m.proxyServers.length > 0">
                       <div><strong>Proxy Servers ({{ m.proxyServers.length }}):</strong></div>
-                      <div><p><code class="mono">{{ proxyServersValue(m.proxyServers) }}</code></p></div>
+                      <div><p><code class="mono"><span class="bracket">[</span>{{ proxyServersInner(m.proxyServers) }}<span v-if="m.proxyServers.length > 1" class="bracket">, ... </span><span class="bracket">]</span></code></p></div>
                     </template>
 
                     <template v-if="m.requestHeaders">
@@ -320,7 +298,7 @@ const mappingsSummary = computed(() => {
 
                     <template v-if="m.cacheRules !== null">
                       <div><strong>Cache Rules ({{ m.cacheRules.length }}):</strong></div>
-                      <div><p><code class="mono">{{ cacheRulesValue(m.cacheRules) }}</code></p></div>
+                      <div><p><code class="mono"><span class="bracket">[</span>{{ cacheRulesInner(m.cacheRules) }}<span v-if="m.cacheRules.length > 1" class="bracket">, ... </span><span class="bracket">]</span></code></p></div>
                     </template>
                   </div>
                 </div>
@@ -396,7 +374,7 @@ const mappingsSummary = computed(() => {
                       <p v-if="rule.disableDowngradeToHttp1ForCache !== null">DisableDowngradeToHttp1ForCache: {{ rule.disableDowngradeToHttp1ForCache }}</p>
                       <p v-if="rule.enableDowngradeToHttp1ForOverwrittenHost !== null">EnableDowngradeToHttp1ForOverwrittenHost: {{ rule.enableDowngradeToHttp1ForOverwrittenHost }}</p>
                       <p v-if="rule.rootDir">RootDir: <code class="mono">{{ rule.rootDir }}</code></p>
-                      <p v-if="rule.cacheRules !== null">{{ cacheRulesLabel(rule.cacheRules) }}</p>
+                      <p v-if="rule.cacheRules !== null">Cache Rules ({{ rule.cacheRules.length }}): <span class="bracket">[</span>{{ cacheRulesInner(rule.cacheRules) }}<span v-if="rule.cacheRules.length > 1" class="bracket">, ... </span><span class="bracket">]</span></p>
                       <p v-if="!hasAnyOverride(rule)">
                         <span class="inherit-value">no overrides — the rule only changes the action</span>
                       </p>
@@ -663,6 +641,12 @@ const mappingsSummary = computed(() => {
 
 .details-grid p {
   margin: 2px 0;
+}
+
+/* Dimmed brackets: the list boundaries must not blend with the content
+   (e.g. a "[" inside a regex pattern). */
+.bracket {
+  color: #6d7689;
 }
 
 .badge {
