@@ -11,6 +11,10 @@ namespace ProxyMapService.Tests
         public EnvironmentVariableExpanderTests()
         {
             Environment.SetEnvironmentVariable(TestVariable, "s3cr3t-value");
+
+            // Configuration models expand via the ambient IValueExpander access point;
+            // register the real implementation the same way Program.cs does.
+            ValueExpander.Instance = new EnvironmentVariableExpander();
         }
 
         public void Dispose()
@@ -21,27 +25,27 @@ namespace ProxyMapService.Tests
         [Fact]
         public void Expand_ReplacesPlaceholderWithEnvironmentVariable()
         {
-            Assert.Equal("Bearer s3cr3t-value", EnvironmentVariableExpander.Expand("Bearer ${" + TestVariable + "}"));
+            Assert.Equal("Bearer s3cr3t-value", EnvironmentVariableExpander.Instance.Expand("Bearer ${" + TestVariable + "}"));
         }
 
         [Fact]
         public void Expand_UnsetVariableIsLeftAsIs()
         {
-            Assert.Equal("${PMS_TEST_UNDEFINED_VARIABLE}", EnvironmentVariableExpander.Expand("${PMS_TEST_UNDEFINED_VARIABLE}"));
+            Assert.Equal("${PMS_TEST_UNDEFINED_VARIABLE}", EnvironmentVariableExpander.Instance.Expand("${PMS_TEST_UNDEFINED_VARIABLE}"));
         }
 
         [Fact]
         public void Expand_EscapedPlaceholderStaysLiteral()
         {
-            Assert.Equal("${" + TestVariable + "}", EnvironmentVariableExpander.Expand("$${" + TestVariable + "}"));
+            Assert.Equal("${" + TestVariable + "}", EnvironmentVariableExpander.Instance.Expand("$${" + TestVariable + "}"));
         }
 
         [Fact]
         public void Expand_HandlesNullAndPlainStrings()
         {
-            Assert.Null(EnvironmentVariableExpander.Expand(null));
-            Assert.Equal("plain", EnvironmentVariableExpander.Expand("plain"));
-            Assert.Equal("", EnvironmentVariableExpander.Expand(""));
+            Assert.Null(EnvironmentVariableExpander.Instance.Expand(null));
+            Assert.Equal("plain", EnvironmentVariableExpander.Instance.Expand("plain"));
+            Assert.Equal("", EnvironmentVariableExpander.Instance.Expand(""));
         }
 
         [Fact]
@@ -50,7 +54,7 @@ namespace ProxyMapService.Tests
             var placeholder = "${" + TestVariable + "}";
             Assert.Equal(
                 "a-s3cr3t-value-b-s3cr3t-value-c",
-                EnvironmentVariableExpander.Expand($"a-{placeholder}-b-{placeholder}-c"));
+                EnvironmentVariableExpander.Instance.Expand($"a-{placeholder}-b-{placeholder}-c"));
         }
 
         [Fact]

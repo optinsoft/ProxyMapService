@@ -1,6 +1,4 @@
-﻿using ProxyMapService.Utils;
-
-namespace ProxyMapService.Proxy.Configurations
+﻿namespace ProxyMapService.Proxy.Configurations
 {
     public class Authentication
     {
@@ -15,7 +13,7 @@ namespace ProxyMapService.Proxy.Configurations
         public string Password
         {
             get => _password;
-            set => _password = EnvironmentVariableExpander.Expand(value) ?? String.Empty;
+            set => _password = ValueExpander.Instance.Expand(value) ?? String.Empty;
         }
         private string _password = String.Empty;
         public UsernameParameterList UsernameParameters { get; init; } = new();

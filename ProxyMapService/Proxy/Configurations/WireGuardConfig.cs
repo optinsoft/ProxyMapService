@@ -1,5 +1,4 @@
 ﻿using ProxyMapService.Proxy.WireGuard;
-using ProxyMapService.Utils;
 
 namespace ProxyMapService.Proxy.Configurations
 {
@@ -12,21 +11,21 @@ namespace ProxyMapService.Proxy.Configurations
         public string ClientPrivateKey
         {
             get => _clientPrivateKey;
-            set => _clientPrivateKey = EnvironmentVariableExpander.Expand(value) ?? string.Empty;
+            set => _clientPrivateKey = ValueExpander.Instance.Expand(value) ?? string.Empty;
         }
         private string _clientPrivateKey = string.Empty;
         /// <summary>Supports "${ENV_VARIABLE}" expansion with environment variables.</summary>
         public string ServerPublicKey
         {
             get => _serverPublicKey;
-            set => _serverPublicKey = EnvironmentVariableExpander.Expand(value) ?? string.Empty;
+            set => _serverPublicKey = ValueExpander.Instance.Expand(value) ?? string.Empty;
         }
         private string _serverPublicKey = string.Empty;
         /// <summary>Supports "${ENV_VARIABLE}" expansion with environment variables.</summary>
         public string? PresharedKey
         {
             get => _presharedKey;
-            set => _presharedKey = EnvironmentVariableExpander.Expand(value);
+            set => _presharedKey = ValueExpander.Instance.Expand(value);
         }
         private string? _presharedKey;
         public DnsConfig? Dns { get; set; }

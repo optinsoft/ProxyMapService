@@ -19,6 +19,10 @@ using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Configuration models support "${ENV_VARIABLE}" placeholders for secrets; the expander
+// is provided through the ambient IValueExpander access point (see Proxy/Configurations).
+ValueExpander.Instance = EnvironmentVariableExpander.Instance;
+
 var logggingEventLog = builder.Configuration.GetSection("Logging:EventLog");
 if (logggingEventLog.Exists())
 {
@@ -135,7 +139,7 @@ if (jwtAuthEnabled)
                 // "${ENV_VARIABLE}" placeholders in the JWT secret are expanded with environment
                 // variables, so the key can be kept out of appsettings.json.
                 IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(
-                    EnvironmentVariableExpander.Expand(jwtAuthConfig.GetValue<string>("Key")) ?? string.Empty))
+                    ValueExpander.Instance.Expand(jwtAuthConfig.GetValue<string>("Key")) ?? string.Empty))
             };
             options.Events = new JwtBearerEvents
             {

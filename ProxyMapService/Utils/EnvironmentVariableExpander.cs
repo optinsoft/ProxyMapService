@@ -1,3 +1,4 @@
+using ProxyMapService.Proxy.Configurations;
 using System.Text;
 
 namespace ProxyMapService.Utils
@@ -13,9 +14,11 @@ namespace ProxyMapService.Utils
     /// silently becoming an empty value. "$${NAME}" is an escape that produces the
     /// literal text "${NAME}" without expansion.
     /// </summary>
-    public static class EnvironmentVariableExpander
+    public class EnvironmentVariableExpander : IValueExpander
     {
-        public static string? Expand(string? value)
+        public static readonly EnvironmentVariableExpander Instance = new();
+
+        public string? Expand(string? value)
         {
             if (value == null || !value.Contains("${", StringComparison.Ordinal))
             {

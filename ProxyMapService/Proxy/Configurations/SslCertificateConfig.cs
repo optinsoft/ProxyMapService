@@ -1,5 +1,4 @@
-﻿using ProxyMapService.Utils;
-using System.Security.Cryptography.X509Certificates;
+﻿using System.Security.Cryptography.X509Certificates;
 
 namespace ProxyMapService.Proxy.Configurations
 {
@@ -28,7 +27,7 @@ namespace ProxyMapService.Proxy.Configurations
             get => _password;
             set
             {
-                _password = EnvironmentVariableExpander.Expand(value);
+                _password = ValueExpander.Instance.Expand(value);
                 _initialized = false;
             }
         }
