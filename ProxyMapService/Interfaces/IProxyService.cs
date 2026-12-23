@@ -39,5 +39,23 @@ namespace ProxyMapService.Interfaces
         long GetCacheBytesSent();
         IEnumerable<PortRange> GetListenPorts();
         IEnumerable<KeyValuePair<string, HostStats>>? GetHostStats();
+
+        /// <summary>When the proxy mapping tasks were last started (the moment the current
+        /// configuration was loaded), null when the service was never started.</summary>
+        DateTime? GetConfigLoadedAt();
+        /// <summary>Proxy mappings as loaded by StartProxyMappingTasks (exactly what the runtime uses), null before the first start.</summary>
+        IReadOnlyList<ProxyMapping>? GetProxyMappings();
+        /// <summary>Host rules as loaded by StartProxyMappingTasks, empty before the first start.</summary>
+        IReadOnlyList<HostRule> GetHostRules();
+        /// <summary>Global HTTP options as loaded by StartProxyMappingTasks, null before the first start.</summary>
+        HttpConfig? GetHttpOptions();
+        /// <summary>Global SslClientOptions as loaded by StartProxyMappingTasks, null before the first start.</summary>
+        SslClientConfig? GetSslClientOptions();
+        /// <summary>Global SslServerOptions as loaded by StartProxyMappingTasks, null before the first start.</summary>
+        SslServerConfig? GetSslServerOptions();
+        /// <summary>Global DNS options as loaded by StartProxyMappingTasks, null before the first start.</summary>
+        DnsConfig? GetDnsOptions();
+        /// <summary>Session API settings as loaded by StartProxyMappingTasks, null before the first start.</summary>
+        SessionAPIConfig? GetSessionAPI();
     }
 }

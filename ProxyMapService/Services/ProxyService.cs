@@ -50,6 +50,15 @@ namespace ProxyMapService.Services
         // Disposed here when the service is shut down (DI container disposes the singleton),
         // or in StartProxyMappingTasks() when the service is restarted.
         private SslServerConfig? _sslServerOptions;
+        // Snapshot of the configuration as loaded by the last StartProxyMappingTasks():
+        // exposed to the dashboard (RulesController) so that it shows exactly what the
+        // runtime uses. Written once per start, read-only afterwards.
+        private List<ProxyMapping>? _loadedProxyMappings;
+        private SessionAPIConfig? _loadedSessionAPI;
+        private HttpConfig? _loadedHttpOptions;
+        private SslClientConfig? _loadedSslClientOptions;
+        private DnsConfig? _loadedDnsOptions;
+        private DateTime? _configLoadedAt;
 
         public CancellationToken StoppingToken { 
             get => _stoppingToken; 
@@ -224,6 +233,14 @@ namespace ProxyMapService.Services
 
             _wireGuardTunnelManager = new WireGuardTunnelManager(_configuration, dnsOptions, _logger);
 
+            // Remember what was actually loaded: the dashboard (RulesController) shows exactly this.
+            _loadedProxyMappings = proxyMappings;
+            _loadedSessionAPI = sessionAPI;
+            _loadedHttpOptions = httpOptions;
+            _loadedSslClientOptions = sslClientOptions;
+            _loadedDnsOptions = dnsOptions;
+            _configLoadedAt = DateTime.Now;
+
             var detailedLogging = _configuration.GetSection("DetailedLogging");
             Session.LogStepEnabled = detailedLogging.GetValue<bool>("LogStep", false);
             Http2Log.DiagnosticsEnabled = detailedLogging.GetValue<bool>("Http2Logging", false);
@@ -330,6 +347,46 @@ namespace ProxyMapService.Services
         public string GetServiceInfo()
         {
             return _serviceInfo;
+        }
+
+        public DateTime? GetConfigLoadedAt()
+        {
+            return _configLoadedAt;
+        }
+
+        public IReadOnlyList<ProxyMapping>? GetProxyMappings()
+        {
+            return _loadedProxyMappings;
+        }
+
+        public IReadOnlyList<HostRule> GetHostRules()
+        {
+            return _hostRules;
+        }
+
+        public HttpConfig? GetHttpOptions()
+        {
+            return _loadedHttpOptions;
+        }
+
+        public SslClientConfig? GetSslClientOptions()
+        {
+            return _loadedSslClientOptions;
+        }
+
+        public SslServerConfig? GetSslServerOptions()
+        {
+            return _sslServerOptions;
+        }
+
+        public DnsConfig? GetDnsOptions()
+        {
+            return _loadedDnsOptions;
+        }
+
+        public SessionAPIConfig? GetSessionAPI()
+        {
+            return _loadedSessionAPI;
         }
 
         public string? GetStartTime()

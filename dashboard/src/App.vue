@@ -6,6 +6,7 @@ import ProxyStats from './components/ProxyStats.vue'
 import LogViewer from './components/LogViewer.vue'
 import HttpTrafficViewer from './components/HttpTrafficViewer.vue'
 import ConnectionViewer from './components/ConnectionViewer.vue'
+import RulesViewer from './components/RulesViewer.vue'
 import { isTokenExpired, getTokenExpiration } from './utils/jwt'
 import type { LogEntry, EventLogPayload } from './types/log'
 import type { 
@@ -14,6 +15,7 @@ import type {
   HttpHistoryDto } from './types/http'
 import type { ConnectionEntry, ConnectionPayload, ConnectionHistoryDto } from './types/connections'
 import type { ProxyStatsData } from './types/stats'
+import type { RulesData } from './types/rules'
 import { type ColumnKey, type ColumnFilters, allColumns } from './types/column'
 
 const stats = ref<ProxyStatsData | null>(null)
@@ -36,7 +38,56 @@ const currentToken = ref<string>('')
 const currentRefreshToken = ref<string>('')
 let expiryCheckTimer: ReturnType<typeof setInterval> | null = null
 
-const activeTab = ref<'stats' | 'logs' | 'connections' | 'network'>('stats')
+const activeTab = ref<'stats' | 'logs' | 'connections' | 'network' | 'rules'>('stats')
+const rules = ref<RulesData | null>(null)
+const rulesError = ref<string>('')
+
+// Rules change only on service restart, so they are fetched when the tab is opened
+// (or right after login) and via the manual Refresh button.
+const rulesFetched = ref(false)
+const fetchRules = async () => {
+  try {
+    const baseUrl = import.meta.env.VITE_API_BASE_URL || '/ProxyMapService'
+    const response = await fetch(`${baseUrl}/Rules`, {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${currentToken.value}`,
+        'Content-Type': 'application/json'
+      }
+    })
+
+    if (response.status === 401) {
+      const errorMessage = `Server error: ${response.status} ${response.statusText}`
+      loginErrorMessage.value = errorMessage
+      onLogout()
+      throw new Error(errorMessage)
+    }
+
+    if (!response.ok) {
+      throw new Error(`Server error: ${response.status}`)
+    }
+
+    rules.value = await response.json()
+    rulesError.value = ''
+  } catch (err: any) {
+    rulesError.value = 'Failed to load rules configuration'
+    console.error('Error loading rules:', err)
+  }
+}
+
+watch(activeTab, (tab) => {
+  if (tab === 'rules' && !rulesFetched.value && currentToken.value) {
+    rulesFetched.value = true
+    fetchRules()
+  }
+})
+
+const handleRefreshRules = async () => {
+  if (currentToken.value) {
+    rulesFetched.value = true
+    await fetchRules()
+  }
+}
 
 let connection: signalR.HubConnection | null = null
 
@@ -380,8 +431,10 @@ const startSignalR = () => {
     fetchTrafficHistory(),
     fetchConnectionHistory(),
     fetchStats(),
+    fetchRules(),
   ])
     .then(() => {
+      rulesFetched.value = true
       if (connection) {
         return connection.start();
       }
@@ -660,7 +713,13 @@ const columnFilters = reactive<ColumnFilters>(
           @click="activeTab = 'network'"
         >
           🌐 HTTP Traffic
-        </button>              
+        </button>
+        <button
+          :class="['tab-btn', { active: activeTab === 'rules' }]"
+          @click="activeTab = 'rules'"
+        >
+          📐 Rules
+        </button>
       </div>
       <div class="tab-view-content">
         <div class="stats-div" v-if="activeTab === 'stats'">
@@ -699,7 +758,14 @@ const columnFilters = reactive<ColumnFilters>(
           :load-response-body-fn="fetchResponseBody"
           @clear-network="clearNetworkData"
           @toggle-capture="handleToggleHttpCapture"
-        />          
+        />
+        <div class="stats-div" v-if="activeTab === 'rules'">
+          <div class="stats-title">Loaded Rules (Read-Only)</div>
+          <RulesViewer
+            :rules="rules"
+            :rules-error="rulesError"
+            @refresh="handleRefreshRules" />
+        </div>
       </div>
     </div>
 

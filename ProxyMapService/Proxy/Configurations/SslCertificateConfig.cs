@@ -28,9 +28,14 @@ namespace ProxyMapService.Proxy.Configurations
             set
             {
                 _password = ValueExpander.Instance.Expand(value);
+                // The raw value as written in the configuration, before expansion;
+                // used by the dashboard to display "${ENV_VARIABLE}" instead of "***".
+                PasswordSource = value;
                 _initialized = false;
             }
         }
+        /// <summary>The raw value of Password before "${ENV_VARIABLE}" expansion. Not bound from configuration.</summary>
+        public string? PasswordSource { get; private set; }
         public StoreLocation StoreLocation { 
             get => _storeLocation; 
             set
