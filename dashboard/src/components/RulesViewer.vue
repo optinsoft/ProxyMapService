@@ -45,6 +45,28 @@ const actionClass = (action: string): string => {
 // A HostRule with Action = Allow inherits the action of its mapping.
 const ruleActionLabel = (rule: HostRuleData): string => rule.action === 'Allow' ? 'inherit' : rule.action
 
+// True when the rule sets at least one explicit override (anything besides the
+// action itself). Null fields are inherited from the mapping level.
+const hasAnyOverride = (rule: HostRuleData): boolean =>
+  rule.decryptSSL !== null
+  || rule.tlsRecordSplit !== null
+  || rule.wireGuardTunnel !== null
+  || rule.proxyServer !== null
+  || rule.requestHeaders !== null
+  || rule.responseHeaders !== null
+  || rule.sslClientOptions !== null
+  || rule.sslServerOptions !== null
+  || rule.dnsOptions !== null
+  || rule.overrideHostName !== null
+  || rule.sslMode !== null
+  || rule.upstreamSslMode !== null
+  || rule.ignoreCertificateErrors !== null
+  || rule.enableTranslateH1ToH2 !== null
+  || rule.disableDowngradeToHttp1ForCache !== null
+  || rule.enableDowngradeToHttp1ForOverwrittenHost !== null
+  || rule.rootDir !== null
+  || rule.cacheRulesCount > 0
+
 const hasInheritValue = (v: unknown): boolean => v === null || v === undefined
 
 const headersSummary = (headers: HeadersRuleData | null): string => {
@@ -325,6 +347,9 @@ const mappingsSummary = computed(() => {
 
                     <div><strong>Overrides:</strong></div>
                     <div>
+                      <p v-if="rule.decryptSSL !== null">DecryptSSL: {{ rule.decryptSSL }}</p>
+                      <p v-if="rule.tlsRecordSplit">TlsRecordSplit: <code class="mono">{{ rule.tlsRecordSplit }}</code></p>
+                      <p v-if="rule.wireGuardTunnel">WireGuardTunnel: <code class="mono">{{ rule.wireGuardTunnel }}</code></p>
                       <p v-if="rule.overrideHostName">OverrideHostName: <code class="mono">{{ rule.overrideHostName }}</code><span v-if="rule.overrideHostPort">:{{ rule.overrideHostPort }}</span></p>
                       <p v-if="rule.sslMode">SslMode: {{ rule.sslMode }} <span v-if="rule.upstreamSslMode">· UpstreamSslMode: {{ rule.upstreamSslMode }}</span></p>
                       <p v-if="rule.ignoreCertificateErrors !== null">IgnoreCertificateErrors: {{ rule.ignoreCertificateErrors }}</p>
@@ -333,11 +358,7 @@ const mappingsSummary = computed(() => {
                       <p v-if="rule.enableDowngradeToHttp1ForOverwrittenHost !== null">EnableDowngradeToHttp1ForOverwrittenHost: {{ rule.enableDowngradeToHttp1ForOverwrittenHost }}</p>
                       <p v-if="rule.rootDir">RootDir: <code class="mono">{{ rule.rootDir }}</code></p>
                       <p v-if="rule.cacheRulesCount > 0">Cache rules: {{ rule.cacheRulesCount }}</p>
-                      <p v-if="
-                        rule.overrideHostName === null && rule.sslMode === null && rule.upstreamSslMode === null &&
-                        rule.ignoreCertificateErrors === null && rule.enableTranslateH1ToH2 === null &&
-                        rule.disableDowngradeToHttp1ForCache === null && rule.enableDowngradeToHttp1ForOverwrittenHost === null &&
-                        rule.rootDir === null && rule.cacheRulesCount === 0">
+                      <p v-if="!hasAnyOverride(rule)">
                         <span class="inherit-value">no overrides — the rule only changes the action</span>
                       </p>
                     </div>
