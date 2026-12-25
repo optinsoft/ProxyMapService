@@ -1,6 +1,6 @@
 using ProxyMapService.Proxy.Configurations;
 using ProxyMapService.Proxy.Network;
-using VectorscanSet;
+using MultiRegex;
 
 namespace ProxyMapService.Proxy
 {
@@ -22,7 +22,7 @@ namespace ProxyMapService.Proxy
     public sealed class HostRuleSearcher : IDisposable
     {
         private readonly IReadOnlyList<HostRule> _rules;
-        private readonly VectorscanSet.VectorscanSet? _vectorscanSet;
+        private readonly MultiRegexSet? _vectorscanSet;
         /// <summary>Maps a Vectorscan pattern id to the index of the rule it came from.</summary>
         private readonly int[] _patternRuleIndexes = [];
         /// <summary>Rule indexes whose patterns had to fall back to .NET Regex.</summary>
@@ -66,11 +66,11 @@ namespace ProxyMapService.Proxy
             {
                 try
                 {
-                    _vectorscanSet = new VectorscanSet.VectorscanSet(pending.Select(idx => rules[idx].Pattern!));
+                    _vectorscanSet = new MultiRegexSet(pending.Select(idx => rules[idx].Pattern!));
                     _patternRuleIndexes = [.. pending];
                     return;
                 }
-                catch (VectorscanCompileException ex)
+                catch (MultiRegexCompileException ex)
                 {
                     if (ex.PatternIndex < 0 || ex.PatternIndex >= pending.Count)
                     {
