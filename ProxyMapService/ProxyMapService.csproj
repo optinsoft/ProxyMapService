@@ -74,7 +74,7 @@
   <ItemGroup Condition="'$(UseLocalProjects)' != 'true'">
 	<PackageReference Include="BoringSslStream" Version="1.0.7" />
 	<PackageReference Include="NssStream" Version="1.0.8" />
-	<PackageReference Include="VectorscanSet" Version="1.0.0" />
+	<PackageReference Include="VectorscanSet" Version="1.0.1" />
   </ItemGroup>
 	
 	<ItemGroup>
