@@ -39,6 +39,11 @@ namespace ProxyMapService.Services
         private DateTime? _stopTime = null;
         private readonly string _serviceId = RandomStringGenerator.GenerateRandomString(6);
         private readonly List<HostRule> _hostRules = [];
+        // Sessions hold a reference to the searcher they were created with; when the service
+        // is restarted, the previous searcher is kept (not disposed) so that in-flight sessions
+        // keep working against the rules of their generation. Disposed in DisposeAsync.
+        private readonly List<HostRuleSearcher> _hostRuleSearchers = [];
+        private HostRuleSearcher? _hostRuleSearcher;
         private readonly List<CacheRule> _cacheRules = [];
         private CacheRepository? _cacheRepository;
         private CacheManager? _cacheManager;
@@ -191,6 +196,8 @@ namespace ProxyMapService.Services
             // HostRules/ProxyMappings are replaced as a whole by the topmost configuration
             // layer that defines them (arrays must not be merged index by index across layers).
             HostRules.LoadRulesList(_hostRules, ConfigurationTopLayerBinder.GetTopLayerSection(_configuration, "HostRules"));
+            _hostRuleSearcher = new HostRuleSearcher(_hostRules);
+            _hostRuleSearchers.Add(_hostRuleSearcher);
             CacheRules.LoadRulesList(_cacheRules, _configuration.GetSection("CacheRules").Get<CacheRules>());
 
             var cacheConfig = _configuration.GetSection("Cache").Get<CacheConfig>();
@@ -292,7 +299,7 @@ namespace ProxyMapService.Services
                 foreach (var mapping in proxyMappings)
                 {
                     tasks.Add(new ProxyMapper(mapping, _listenPorts, _routingLoopDetector,
-                        sessionAPI, _hostRules, _cacheRules, _cacheManager,
+                        sessionAPI, _hostRuleSearcher, _cacheRules, _cacheManager,
                         httpOptions, sslClientOptions, sslServerOptions, 
                         dnsOptions, _dnsResolver, _wireGuardTunnelManager, _proxyCounters, 
                         _logger, _sessionLogger, _maxListenerStartRetries, 
@@ -340,6 +347,13 @@ namespace ProxyMapService.Services
 
             _sslServerOptions?.Dispose();
             _sslServerOptions = null;
+
+            foreach (var hostRuleSearcher in _hostRuleSearchers)
+            {
+                hostRuleSearcher.Dispose();
+            }
+            _hostRuleSearchers.Clear();
+            _hostRuleSearcher = null;
 
             GC.SuppressFinalize(this);
         }

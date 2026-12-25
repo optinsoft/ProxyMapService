@@ -1,4 +1,5 @@
-﻿using ProxyMapService.Proxy.Authenticator;
+﻿using ProxyMapService.Proxy;
+using ProxyMapService.Proxy.Authenticator;
 using ProxyMapService.Proxy.Cache;
 using ProxyMapService.Proxy.Configurations;
 using ProxyMapService.Proxy.Connections;
@@ -84,7 +85,7 @@ namespace ProxyMapService.Proxy.Sessions
         public static async Task Run(System.Net.IPEndPoint inboundEndpoint, TcpClient incomingClient, 
             ProxyMapping mapping, IRoutingLoopDetector loopDetector, 
             SessionAPIConfig sessionAPI, IProxyProvider proxyProvider, IProxyAuthenticator proxyAuthenticator, 
-            ISessionManager sessionManager, List<HostRule> hostRules, 
+            ISessionManager sessionManager, HostRuleSearcher? hostRuleSearcher, 
             List<CacheRule> cacheRules, CacheManager cacheManager,
             HttpConfig httpOptions, SslClientConfig sslClientOptions, SslServerConfig sslServerOptions,
             DnsConfig dnsOptions, SmartDnsResolver dnsResolver, IDnsProvider dnsProvider,
@@ -130,7 +131,7 @@ namespace ProxyMapService.Proxy.Sessions
                     mapping, loopDetector, sessionAPI, 
                     serverCertificate, caCertificate,
                     proxyProvider, proxyAuthenticator, sessionManager,
-                    hostRules, cacheRules, cacheManager, 
+                    hostRuleSearcher, cacheRules, cacheManager, 
                     httpOptions, sslClientOptions, sslServerOptions, 
                     dnsOptions, dnsResolver, dnsProvider, 
                     tunnelManager, proxyCounters, logger, ct);

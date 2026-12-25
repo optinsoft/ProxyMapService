@@ -1,5 +1,6 @@
 ﻿// Ignore Spelling: Proxified, Ssl, Alpn
 
+using ProxyMapService.Proxy;
 using ProxyMapService.Proxy.Authenticator;
 using ProxyMapService.Proxy.Cache;
 using ProxyMapService.Proxy.Configurations;
@@ -87,7 +88,7 @@ namespace ProxyMapService.Proxy.Sessions
         public IProxyProvider ProxyProvider { get; private set; }
         public IProxyAuthenticator ProxyAuthenticator { get; private set; }
         public ISessionManager SessionManager { get; private set; }
-        public List<HostRule> HostRules { get; private set; }
+        public HostRuleSearcher? HostRuleSearcher { get; private set; }
         public List<CacheRule> CacheRules { get; set; }
         public CacheManager CacheManager { get; private set; }
         /// <summary>
@@ -340,7 +341,7 @@ namespace ProxyMapService.Proxy.Sessions
             IRoutingLoopDetector loopDetector, SessionAPIConfig sessionAPI,
             X509Certificate2? serverCertificate, X509Certificate2? caCertificate,
             IProxyProvider proxyProvider, IProxyAuthenticator proxyAuthenticator,
-            ISessionManager sessionManager, List<HostRule> hostRules,
+            ISessionManager sessionManager, HostRuleSearcher? hostRuleSearcher,
             List<CacheRule> cacheRules, CacheManager cacheManager, HttpConfig httpOptions,
             SslClientConfig sslClientOptions, SslServerConfig sslServerOptions,
             DnsConfig dnsOptions, SmartDnsResolver dnsResolver, IDnsProvider dnsProvider,
@@ -382,7 +383,7 @@ namespace ProxyMapService.Proxy.Sessions
             ProxyProvider = proxyProvider;
             ProxyAuthenticator = proxyAuthenticator;
             SessionManager = sessionManager;
-            HostRules = hostRules;
+            HostRuleSearcher = hostRuleSearcher;
             CacheRules = cacheRules;
             CacheManager = cacheManager;
             ConnectUserAgent = httpOptions.UserAgent;

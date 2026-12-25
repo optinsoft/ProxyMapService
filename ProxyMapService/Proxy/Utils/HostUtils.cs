@@ -9,7 +9,7 @@ namespace ProxyMapService.Proxy.Utils
     {
         public static void SetContextHostAction(SessionContext context, bool httpMode)
         {
-            HostRule? hostRule = context.IgnoreHostRules ? null : HostRule.FindRule(context.Host, context.HostRules);
+            HostRule? hostRule = context.IgnoreHostRules ? null : context.HostRuleSearcher?.FindRule(context.Host);
             SessionAction hostAction = hostRule?.Action switch
             {
                 ActionEnum.Allow => context.Action == SessionActionEnum.Bypass ? SessionActionEnum.Bypass : SessionActionEnum.Proxy,

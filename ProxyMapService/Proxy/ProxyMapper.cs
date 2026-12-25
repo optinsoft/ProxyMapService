@@ -15,7 +15,7 @@ using System.Net.Sockets;
 namespace ProxyMapService.Proxy
 {
     public class ProxyMapper(ProxyMapping mapping, List<PortRange> listenPorts,
-        IRoutingLoopDetector loopDetector, SessionAPIConfig sessionAPI, List<HostRule> hostRules, 
+        IRoutingLoopDetector loopDetector, SessionAPIConfig sessionAPI, HostRuleSearcher hostRuleSearcher, 
         List<CacheRule> cacheRules, CacheManager cacheManager, HttpConfig httpOptions,
         SslClientConfig sslClientOptions, SslServerConfig sslServerOptions,
         DnsConfig dnsOptions, SmartDnsResolver dnsResolver, WireGuardTunnelManager tunnelManager,
@@ -123,7 +123,7 @@ namespace ProxyMapService.Proxy
             {
                 await Session.Run(inboundEndPoint, client,
                     mapping, loopDetector, sessionAPI, proxyProvider, proxyAuthenticator, 
-                    sessionManager, hostRules, _cacheRules ?? cacheRules, cacheManager, 
+                    sessionManager, hostRuleSearcher, _cacheRules ?? cacheRules, cacheManager, 
                     httpOptions, listenSslClientOptions, listenSslServerOptions,
                     listenDnsOptions, dnsResolver, listenDnsProvider, tunnelManager,
                     proxyCounters, sessionLogger, ct);
