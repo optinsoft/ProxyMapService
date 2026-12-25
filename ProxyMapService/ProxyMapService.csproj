@@ -68,11 +68,13 @@
   <ItemGroup Condition="'$(UseLocalProjects)' == 'true'">
     <ProjectReference Include="..\..\BoringSslStream\BoringSslStream\BoringSslStream.csproj" />
     <ProjectReference Include="..\..\NssStream\NssStream\NssStream.csproj" />
+	  <ProjectReference Include="..\..\VectorscanSet\VectorscanSet\VectorscanSet.csproj" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(UseLocalProjects)' != 'true'">
 	<PackageReference Include="BoringSslStream" Version="1.0.7" />
 	<PackageReference Include="NssStream" Version="1.0.8" />
+	<PackageReference Include="VectorscanSet" Version="1.0.0" />
   </ItemGroup>
 	
 	<ItemGroup>
