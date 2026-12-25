@@ -74,7 +74,7 @@
   <ItemGroup Condition="'$(UseLocalProjects)' != 'true'">
 	<PackageReference Include="BoringSslStream" Version="1.0.7" />
 	<PackageReference Include="NssStream" Version="1.0.8" />
-	<PackageReference Include="MultiRegex" Version="1.0.2" />
+	<PackageReference Include="MultiRegex" Version="1.0.3" />
   </ItemGroup>
 	
 	<ItemGroup>
